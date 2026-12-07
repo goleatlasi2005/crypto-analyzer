@@ -1,4 +1,3 @@
-
 package com.cryptoanalyzer
 
 import androidx.compose.foundation.clickable
@@ -40,6 +39,10 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
         .firstOrNull { it.timeframe == selectedTimeframe }
         ?.signal
 
+    val usedTimeframes = result.timeframeSignals
+        .filter { it.signal != null }
+        .map { it.timeframe }
+
     val signalColor = when (selectedSignal?.type) {
         SignalType.BUY -> Color(0xFF4ADE80)
         SignalType.SELL -> Color(0xFFF87171)
@@ -50,7 +53,7 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
     val signalText = when (selectedSignal?.type) {
         SignalType.BUY -> "خرید"
         SignalType.SELL -> "فروش"
-        SignalType.HOLD -> "نگهداری"
+        SignalType.HOLD -> "صبر"
         null -> "داده کافی نیست"
     }
 
@@ -58,6 +61,16 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        Text(
+            text = if (usedTimeframes.isEmpty()) {
+                "تایم‌فریم‌های سیگنال ترکیبی: داده‌ای در دسترس نیست"
+            } else {
+                "تایم‌فریم‌های استفاده‌شده در سیگنال ترکیبی: ${usedTimeframes.joinToString("، ")}"
+            },
+            color = Color.LightGray,
+            fontSize = 13.sp
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -68,7 +81,7 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                "سیگنال اختصاصی هر تایم‌فریم",
+                "نمایش سیگنال هر تایم‌فریم",
                 color = Color(0xFFB68CFF),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
