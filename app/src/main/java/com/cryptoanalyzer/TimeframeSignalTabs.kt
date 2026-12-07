@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,188 +16,119 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private val signalPurple = Color(0xFFB68CFF)
+
 @Composable
 fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
-    var sectionExpanded by remember(result.exchange, result.symbol) {
+    var shortExpanded by remember(result.exchange, result.symbol) {
         mutableStateOf(false)
     }
-
-    var selectedTimeframe by remember(result.exchange, result.symbol) {
-        mutableStateOf("1h")
-    }
-
-    var reasonsExpanded by remember(
-        result.exchange,
-        result.symbol,
-        selectedTimeframe
-    ) {
+    var mediumExpanded by remember(result.exchange, result.symbol) {
         mutableStateOf(false)
-    }
-
-    val selectedSignal = result.timeframeSignals
-        .firstOrNull { it.timeframe == selectedTimeframe }
-        ?.signal
-
-    val usedTimeframes = result.timeframeSignals
-        .filter { it.signal != null }
-        .map { it.timeframe }
-
-    val signalColor = when (selectedSignal?.type) {
-        SignalType.BUY -> Color(0xFF4ADE80)
-        SignalType.SELL -> Color(0xFFF87171)
-        SignalType.HOLD -> Color(0xFFFBBF24)
-        null -> Color.LightGray
-    }
-
-    val signalText = when (selectedSignal?.type) {
-        SignalType.BUY -> "خرید"
-        SignalType.SELL -> "فروش"
-        SignalType.HOLD -> "صبر"
-        null -> "داده کافی نیست"
     }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = if (usedTimeframes.isEmpty()) {
-                "تایم‌فریم‌های سیگنال ترکیبی: داده‌ای در دسترس نیست"
-            } else {
-                "تایم‌فریم‌های استفاده‌شده در سیگنال ترکیبی: ${usedTimeframes.joinToString("، ")}"
-            },
-            color = Color.LightGray,
-            fontSize = 13.sp
+        CombinedSignalDrawer(
+            title = "سیگنال ترکیبی کوتاه‌مدت",
+            result = result.shortTermSignal,
+            expanded = shortExpanded,
+            onToggle = { shortExpanded = !shortExpanded },
+            exchange = result.exchange
         )
+        CombinedSignalDrawer(
+            title = "سیگنال ترکیبی میان‌مدت",
+            result = result.mediumTermSignal,
+            expanded = mediumExpanded,
+            onToggle = { mediumExpanded = !mediumExpanded },
+            exchange = result.exchange
+        )
+    }
+}
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    sectionExpanded = !sectionExpanded
-                }
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+@Composable
+private fun CombinedSignalDrawer(
+    title: String,
+    result: CombinedSignal,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    exchange: String
+) {
+    val signalColor = signalColor(result.finalType)
+    val signalText = signalText(result.finalType)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "نمایش سیگنال هر تایم‌فریم",
-                color = Color(0xFFB68CFF),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                if (sectionExpanded) "▲" else "▼",
-                color = Color(0xFFB68CFF),
-                fontSize = 18.sp
-            )
-        }
-
-        if (sectionExpanded) {
-            listOf(
-                listOf("5m", "15m", "1h"),
-                listOf("4h", "1d", "1w")
-            ).forEach { rowFrames ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rowFrames.forEach { frame ->
-                        FilterChip(
-                            selected = selectedTimeframe == frame,
-                            onClick = { selectedTimeframe = frame },
-                            label = { Text(frame) }
-                        )
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, color = signalPurple, fontWeight = FontWeight.Bold)
+                    Text(
+                        "تایم‌فریم‌ها: ${result.timeframes.joinToString("، ")}",
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
                 }
+                Text(if (expanded) "▲" else "▼", color = signalPurple)
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF211A32)
+            if (expanded) {
+                Text("صرافی: $exchange", color = Color.LightGray)
+                Text(
+                    "سیگنال: $signalText",
+                    color = signalColor,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
                 )
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        "$selectedTimeframe - سیگنال ${result.exchange}",
-                        color = Color(0xFFB68CFF),
-                        fontWeight = FontWeight.Bold
-                    )
+                Text("امتیاز ترکیبی: ${result.averageScore} از ۱۰۰", color = Color.White)
+                Text("توافق تایم‌فریم‌ها: ${result.agreementPercent}٪", color = Color.White)
 
-                    if (selectedSignal == null) {
-                        Text(
-                            "برای این تایم‌فریم داده کافی دریافت نشده است.",
-                            color = Color.LightGray
-                        )
+                result.referenceSignal?.let { reference ->
+                    Text("قیمت ورود: ${reference.entryPrice}", color = Color.White)
+                    Text("حد ضرر: ${reference.stopLoss}", color = Color(0xFFF87171))
+                    Text("هدف اول: ${reference.takeProfit1}", color = Color(0xFF4ADE80))
+                    Text("هدف دوم: ${reference.takeProfit2}", color = Color(0xFF4ADE80))
+                }
+
+                Text("سیگنال‌های هر تایم‌فریم", color = signalPurple, fontWeight = FontWeight.Bold)
+                result.timeframeSignals.forEach { frame ->
+                    val frameSignal = frame.signal
+                    if (frameSignal == null) {
+                        Text("${frame.timeframe}: دادهٔ کافی دریافت نشد", color = Color.LightGray)
                     } else {
                         Text(
-                            "سیگنال: $signalText",
-                            color = signalColor,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            "${frame.timeframe}: ${signalText(frameSignal.type)}  |  امتیاز ${frameSignal.score} از ۹۰",
+                            color = signalColor(frameSignal.type),
+                            fontSize = 13.sp
                         )
-
-                        Text(
-                            "امتیاز: ${selectedSignal.score} از ۹۰",
-                            color = Color.White
-                        )
-
-                        Text(
-                            "نقطه ورود: ${selectedSignal.entryPrice}",
-                            color = Color.White
-                        )
-
-                        Text(
-                            "حد ضرر: ${selectedSignal.stopLoss}",
-                            color = Color(0xFFF87171)
-                        )
-
-                        Text(
-                            "هدف اول: ${selectedSignal.takeProfit1}",
-                            color = Color(0xFF4ADE80)
-                        )
-
-                        Text(
-                            "هدف دوم: ${selectedSignal.takeProfit2}",
-                            color = Color(0xFF4ADE80)
-                        )
-
-                        if (selectedSignal.reasons.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        reasonsExpanded = !reasonsExpanded
-                                    }
-                                    .padding(vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    "دلایل سیگنال",
-                                    color = Color(0xFFB68CFF),
-                                    fontWeight = FontWeight.Bold
-                                )
-
-                                Text(
-                                    if (reasonsExpanded) "▲" else "▼",
-                                    color = Color(0xFFB68CFF)
-                                )
-                            }
-
-                            if (reasonsExpanded) {
-                                selectedSignal.reasons.forEach { reason ->
-                                    Text(
-                                        "• $reason",
-                                        color = Color.LightGray,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun signalText(type: SignalType): String = when (type) {
+    SignalType.BUY -> "خرید"
+    SignalType.SELL -> "فروش"
+    SignalType.HOLD -> "صبر"
+}
+
+private fun signalColor(type: SignalType): Color = when (type) {
+    SignalType.BUY -> Color(0xFF4ADE80)
+    SignalType.SELL -> Color(0xFFF87171)
+    SignalType.HOLD -> Color(0xFFFBBF24)
 }
