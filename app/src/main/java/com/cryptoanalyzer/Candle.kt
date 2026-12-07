@@ -13,6 +13,7 @@ data class Candle(
 data class CandleSeries(
     val symbol: String,
     val interval: String,
-    val candles: List<Candle>
+    val candles: List<Candle>,
+    /** Server clock from the exchange response; null means candle closure cannot be verified safely. */
+    val serverTimeMillis: Long? = null
 )
-

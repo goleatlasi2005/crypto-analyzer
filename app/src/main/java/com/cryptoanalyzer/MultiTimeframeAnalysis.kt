@@ -67,7 +67,6 @@ class MultiTimeframeAnalysisRepository(
             val shortTerm = combine(shortTermFrames, frameSignals)
             val mediumTerm = combine(mediumTermFrames, frameSignals)
 
-            // Keep legacy summary properties, but make them consistently represent medium-term analysis.
             ExchangeMultiTimeframeAnalysis(
                 exchange = exchange,
                 symbol = symbol,
@@ -93,7 +92,9 @@ class MultiTimeframeAnalysisRepository(
         val buyCount = validSignals.count { it.second.type == SignalType.BUY }
         val sellCount = validSignals.count { it.second.type == SignalType.SELL }
         val waitCount = validSignals.count { it.second.type == SignalType.HOLD }
-        if (validSignals.isEmpty()) {
+
+        // One valid timeframe is not enough evidence for a multi-timeframe directional result.
+        if (validSignals.size < 2) {
             return CombinedSignal(
                 timeframes = frames,
                 finalType = SignalType.HOLD,
@@ -101,10 +102,10 @@ class MultiTimeframeAnalysisRepository(
                 agreementPercent = 0,
                 referenceSignal = null,
                 timeframeSignals = selected,
-                buyCount = 0,
-                sellCount = 0,
-                waitCount = 0,
-                validTimeframeCount = 0
+                buyCount = buyCount,
+                sellCount = sellCount,
+                waitCount = waitCount,
+                validTimeframeCount = validSignals.size
             )
         }
 
@@ -122,7 +123,6 @@ class MultiTimeframeAnalysisRepository(
             SignalType.SELL -> validSignals.filter { it.second.type == SignalType.SELL }.sumOf { it.third }
             SignalType.HOLD -> validSignals.filter { it.second.type == SignalType.HOLD }.sumOf { it.third }
         }
-        // Denominator includes HOLD signals so mixed/neutral results cannot appear overly unanimous.
         val agreementPercent = (winningWeight * 100.0 / totalWeight).toInt()
 
         val referenceSignal = if (finalType == SignalType.HOLD) null else {

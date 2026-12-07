@@ -5,6 +5,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 private val candleHttpClient = OkHttpClient()
 
@@ -22,6 +25,7 @@ class CandleRepository {
             .build()
         candleHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("خطای Binance: ${response.code}")
+            val serverTime = response.serverTimeMillis()
             val json = JSONArray(response.body?.string() ?: error("پاسخی دریافت نشد"))
             val candles = (0 until json.length()).map { index ->
                 val item = json.getJSONArray(index)
@@ -35,7 +39,7 @@ class CandleRepository {
                     closeTime = item.getLong(6)
                 )
             }
-            CandleSeries(symbol.uppercase(), interval, candles)
+            CandleSeries(symbol.uppercase(), interval, candles, serverTime)
         }
     }
 
@@ -64,7 +68,8 @@ class CandleRepository {
             .build()
         candleHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("خطای Nobitex: ${response.code}")
-            val json = org.json.JSONObject(response.body?.string() ?: error("پاسخی دریافت نشد"))
+            val serverTime = response.serverTimeMillis()
+            val json = JSONObject(response.body?.string() ?: error("پاسخی دریافت نشد"))
             if (json.optString("s") != "ok") error("اطلاعات کندل از Nobitex دریافت نشد")
             val times = json.getJSONArray("t")
             val opens = json.getJSONArray("o")
@@ -84,7 +89,13 @@ class CandleRepository {
                     closeTime = openTime + resolution * 60_000L - 1
                 )
             }
-            CandleSeries(symbol.uppercase(), interval, candles)
+            CandleSeries(symbol.uppercase(), interval, candles, serverTime)
         }
     }
+
+    private fun okhttp3.Response.serverTimeMillis(): Long? =
+        header("Date")?.let { value ->
+            runCatching { ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
+                .getOrNull()
+        }
 }

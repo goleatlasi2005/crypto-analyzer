@@ -37,12 +37,14 @@ class AnalysisRepository(
         load: suspend () -> CandleSeries
     ): ExchangeAnalysis = try {
         val series = load()
+        val serverTime = series.serverTimeMillis
         ExchangeAnalysis(
             exchange = exchange,
             symbol = symbol,
             timeframe = timeframe,
             candles = series.candles,
-            signal = SignalEngine.analyze(series.candles)
+            signal = serverTime?.let { SignalEngine.analyze(series.candles, it) },
+            error = if (serverTime == null) "زمان سرور دریافت نشد؛ سیگنال برای جلوگیری از خطای زمانی غیرفعال شد" else null
         )
     } catch (cancelled: CancellationException) {
         throw cancelled
