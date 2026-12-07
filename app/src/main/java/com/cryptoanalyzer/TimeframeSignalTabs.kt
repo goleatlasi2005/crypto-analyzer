@@ -20,17 +20,10 @@ private val signalPurple = Color(0xFFB68CFF)
 
 @Composable
 fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
-    var shortExpanded by remember(result.exchange, result.symbol) {
-        mutableStateOf(false)
-    }
-    var mediumExpanded by remember(result.exchange, result.symbol) {
-        mutableStateOf(false)
-    }
+    var shortExpanded by remember(result.exchange, result.symbol) { mutableStateOf(false) }
+    var mediumExpanded by remember(result.exchange, result.symbol) { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CombinedSignalDrawer(
             title = "سیگنال ترکیبی کوتاه‌مدت",
             result = result.shortTermSignal,
@@ -56,22 +49,13 @@ private fun CombinedSignalDrawer(
     onToggle: () -> Unit,
     exchange: String
 ) {
-    val signalColor = signalColor(result.finalType)
-    val signalText = signalText(result.finalType)
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .padding(vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -88,13 +72,19 @@ private fun CombinedSignalDrawer(
             if (expanded) {
                 Text("صرافی: $exchange", color = Color.LightGray)
                 Text(
-                    "سیگنال: $signalText",
-                    color = signalColor,
+                    "سیگنال: ${signalText(result.finalType)}",
+                    color = signalColor(result.finalType),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text("امتیاز ترکیبی: ${result.averageScore} از ۱۰۰", color = Color.White)
-                Text("توافق تایم‌فریم‌ها: ${result.agreementPercent}٪", color = Color.White)
+                Text("توافق جهت نهایی: ${result.agreementPercent}٪", color = Color.White)
+                Text(
+                    "دادهٔ معتبر: ${result.validTimeframeCount} از ${result.timeframes.size} تایم‌فریم | " +
+                        "خرید ${result.buyCount}، فروش ${result.sellCount}، صبر ${result.waitCount}",
+                    color = Color.LightGray,
+                    fontSize = 12.sp
+                )
 
                 result.referenceSignal?.let { reference ->
                     Text("قیمت ورود: ${reference.entryPrice}", color = Color.White)
@@ -103,16 +93,24 @@ private fun CombinedSignalDrawer(
                     Text("هدف دوم: ${reference.takeProfit2}", color = Color(0xFF4ADE80))
                 }
 
-                Text("سیگنال‌های هر تایم‌فریم", color = signalPurple, fontWeight = FontWeight.Bold)
+                Text("جزئیات تایم‌فریم‌ها", color = signalPurple, fontWeight = FontWeight.Bold)
                 result.timeframeSignals.forEach { frame ->
-                    val frameSignal = frame.signal
-                    if (frameSignal == null) {
-                        Text("${frame.timeframe}: دادهٔ کافی دریافت نشد", color = Color.LightGray)
-                    } else {
-                        Text(
-                            "${frame.timeframe}: ${signalText(frameSignal.type)}  |  امتیاز ${frameSignal.score} از ۹۰",
-                            color = signalColor(frameSignal.type),
+                    val signal = frame.signal
+                    when {
+                        signal != null -> Text(
+                            "${frame.timeframe}: ${signalText(signal.type)} | امتیاز ${signal.score} از ۹۰",
+                            color = signalColor(signal.type),
                             fontSize = 13.sp
+                        )
+                        frame.error != null -> Text(
+                            "${frame.timeframe}: دریافت داده ناموفق (${frame.error})",
+                            color = Color(0xFFF87171),
+                            fontSize = 12.sp
+                        )
+                        else -> Text(
+                            "${frame.timeframe}: دادهٔ کافی برای محاسبه وجود ندارد",
+                            color = Color.LightGray,
+                            fontSize = 12.sp
                         )
                     }
                 }
