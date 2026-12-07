@@ -1,9 +1,9 @@
-
 package com.cryptoanalyzer
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,7 +107,9 @@ private fun ExchangeCard(
     coin: String,
     data: MarketTicker?,
     error: String?,
-    updatedAt: String
+    updatedAt: String,
+    expanded: Boolean,
+    onToggle: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(
@@ -119,41 +121,58 @@ private fun ExchangeCard(
             Modifier.fillMaxWidth().padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                exchange,
-                color = Color(0xFFD8B4FE),
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text("$coin / USDT", color = Color.White, fontSize = 16.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        exchange,
+                        color = Color(0xFFD8B4FE),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("$coin / USDT", color = Color.White, fontSize = 14.sp)
+                }
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    if (data != null) {
+                        Text(
+                            "$${formatNumber(data.price)}",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        if (expanded) "بستن ▲" else "جزئیات ▼",
+                        color = Color(0xFFD8B4FE),
+                        fontSize = 12.sp
+                    )
+                }
+            }
 
-            if (data != null) {
-                Text(
-                    "$${formatNumber(data.price)}",
-                    color = Color.White,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "تغییر ۲۴ ساعته: ${
-                        String.format(Locale.US, "%+.2f%%", data.change)
-                    }",
-                    color = if (data.change >= 0)
-                        Color(0xFF4ADE80) else Color(0xFFF87171)
-                )
-                Text("بیشترین قیمت: $${formatNumber(data.high)}", color = Color.LightGray)
-                Text("کمترین قیمت: $${formatNumber(data.low)}", color = Color.LightGray)
-                Text("حجم: ${formatNumber(data.volume)} $coin", color = Color.LightGray)
-                Text(
-                    "آخرین به‌روزرسانی: $updatedAt",
-                    color = Color(0xFFD8B4FE),
-                    fontSize = 12.sp
-                )
-            } else {
-                Text(
-                    error ?: "در حال دریافت اطلاعات...",
-                    color = if (error != null) Color(0xFFF87171) else Color.LightGray
-                )
+            if (expanded) {
+                if (data != null) {
+                    Text(
+                        "تغییر ۲۴ ساعته: ${String.format(Locale.US, "%+.2f%%", data.change)}",
+                        color = if (data.change >= 0) Color(0xFF4ADE80) else Color(0xFFF87171)
+                    )
+                    Text("بیشترین قیمت: $${formatNumber(data.high)}", color = Color.LightGray)
+                    Text("کمترین قیمت: $${formatNumber(data.low)}", color = Color.LightGray)
+                    Text("حجم: ${formatNumber(data.volume)} $coin", color = Color.LightGray)
+                    Text(
+                        "آخرین به‌روزرسانی: $updatedAt",
+                        color = Color(0xFFD8B4FE),
+                        fontSize = 12.sp
+                    )
+                } else {
+                    Text(
+                        error ?: "در حال دریافت اطلاعات...",
+                        color = if (error != null) Color(0xFFF87171) else Color.LightGray
+                    )
+                }
             }
         }
     }
@@ -163,6 +182,8 @@ private fun ExchangeCard(
 fun CryptoAnalyzerApp() {
     var selectedCoin by remember { mutableStateOf("BTC") }
     var showAnalysis by remember { mutableStateOf(false) }
+    var binanceExpanded by remember { mutableStateOf(false) }
+    var nobitexExpanded by remember { mutableStateOf(false) }
 
     var binance by remember { mutableStateOf<MarketTicker?>(null) }
     var nobitex by remember { mutableStateOf<MarketTicker?>(null) }
@@ -189,10 +210,7 @@ fun CryptoAnalyzerApp() {
                 nobitexError = e.message ?: "خطا در دریافت Nobitex"
             }
 
-            updatedAt = SimpleDateFormat(
-                "HH:mm:ss", Locale.getDefault()
-            ).format(Date())
-
+            updatedAt = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
             delay(15_000)
         }
     }
@@ -207,13 +225,10 @@ fun CryptoAnalyzerApp() {
                     Button(
                         onClick = { showAnalysis = false },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF9333EA)
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9333EA))
                     ) {
                         Text("بازگشت به صفحه اصلی")
                     }
-
                     Box(modifier = Modifier.weight(1f)) {
                         AnalysisScreen(symbol = selectedCoin)
                     }
@@ -230,10 +245,7 @@ fun CryptoAnalyzerApp() {
                             fontSize = 27.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            "تحلیل هوشمند بازار ارز دیجیتال",
-                            color = Color.LightGray
-                        )
+                        Text("تحلیل هوشمند بازار ارز دیجیتال", color = Color.LightGray)
                     }
 
                     item {
@@ -256,9 +268,7 @@ fun CryptoAnalyzerApp() {
                         Button(
                             onClick = { manualRefresh++ },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF9333EA)
-                            )
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9333EA))
                         ) {
                             Text("⟳ به‌روزرسانی قیمت‌ها")
                         }
@@ -266,33 +276,32 @@ fun CryptoAnalyzerApp() {
 
                     item {
                         ExchangeCard(
-                            "Binance",
-                            selectedCoin,
-                            binance,
-                            binanceError,
-                            updatedAt
+                            exchange = "Binance",
+                            coin = selectedCoin,
+                            data = binance,
+                            error = binanceError,
+                            updatedAt = updatedAt,
+                            expanded = binanceExpanded,
+                            onToggle = { binanceExpanded = !binanceExpanded }
                         )
                     }
 
                     item {
                         ExchangeCard(
-                            "Nobitex",
-                            selectedCoin,
-                            nobitex,
-                            nobitexError,
-                            updatedAt
+                            exchange = "Nobitex",
+                            coin = selectedCoin,
+                            data = nobitex,
+                            error = nobitexError,
+                            updatedAt = updatedAt,
+                            expanded = nobitexExpanded,
+                            onToggle = { nobitexExpanded = !nobitexExpanded }
                         )
                     }
 
                     item {
-                        val a = binance?.price
-                        val b = nobitex?.price
-
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color(0xFF29213D)
-                            )
-                        ) {
+                        val binancePrice = binance?.price
+                        val nobitexPrice = nobitex?.price
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF29213D))) {
                             Column(Modifier.padding(18.dp)) {
                                 Text(
                                     "مقایسه قیمت دو صرافی",
@@ -300,9 +309,9 @@ fun CryptoAnalyzerApp() {
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold
                                 )
-                                if (a != null && b != null) {
+                                if (binancePrice != null && nobitexPrice != null) {
                                     Text(
-                                        "اختلاف قیمت: $${formatNumber(kotlin.math.abs(a - b))}",
+                                        "اختلاف قیمت: $${formatNumber(kotlin.math.abs(binancePrice - nobitexPrice))}",
                                         color = Color.White
                                     )
                                 } else {
@@ -319,14 +328,9 @@ fun CryptoAnalyzerApp() {
                         Button(
                             onClick = { showAnalysis = true },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF9333EA)
-                            )
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9333EA))
                         ) {
-                            Text(
-                                "تحلیل تکنیکال $selectedCoin",
-                                fontSize = 17.sp
-                            )
+                            Text("تحلیل تکنیکال $selectedCoin", fontSize = 17.sp)
                         }
                     }
 
@@ -336,14 +340,12 @@ fun CryptoAnalyzerApp() {
                             color = Color.LightGray
                         )
                     }
-
                     item {
                         Text(
                             "RSI • MACD • EMA • SMA • Bollinger Bands • Ichimoku • Fibonacci • Volume",
                             color = Color.LightGray
                         )
                     }
-
                     item {
                         Text(
                             "این برنامه فقط تحلیل ارائه می‌دهد و هیچ معامله‌ای انجام نمی‌دهد.",
