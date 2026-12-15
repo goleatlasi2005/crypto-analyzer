@@ -191,7 +191,7 @@ object TrendEngine {
             lastPlusDi = 100.0 * plusSmooth / trSmooth
             lastMinusDi = 100.0 * minusSmooth / trSmooth
             val sum = lastPlusDi + lastMinusDi
-            if (sum > 0.0) dx += abs(lastPlusDi - lastMinusDi) / sum * 100.0
+            dx += if (sum > 0.0) abs(lastPlusDi - lastMinusDi) / sum * 100.0 else 0.0
         }
         if (dx.size < period) return null
         var adx = dx.take(period).average()
