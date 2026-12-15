@@ -50,8 +50,8 @@ class HistoricalCandleRepositoryTest {
             endTimeExclusiveMillis = 10 * interval
         )
         val duplicate = candle(0, close = 100.2)
-        val invalid = candle(3).copy(high = 90.0)
-        val unfinished = candle(4, closeTime = 10_000_000L)
+        val invalid = candle(4).copy(high = 90.0)
+        val unfinished = candle(5, closeTime = 10_000_000L)
         val raw = listOf(
             candle(0), duplicate, candle(1), candle(3), invalid, unfinished
         )
