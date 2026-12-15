@@ -1,4 +1,3 @@
-
 package com.cryptoanalyzer
 
 import kotlin.math.abs
@@ -16,8 +15,34 @@ data class TradingSignal(
 )
 
 object SignalEngine {
-    internal fun closedCandles(candles: List<Candle>, nowMillis: Long): List<Candle> =
-        candles.filter { it.closeTime < nowMillis }
+    /**
+     * Keeps completed, well-formed candles only. Exchange responses are expected
+     * to be chronological, but sorting and de-duplicating here makes indicator
+     * calculations deterministic when an upstream response is imperfect.
+     */
+    internal fun closedCandles(
+        candles: List<Candle>,
+        nowMillis: Long
+    ): List<Candle> =
+        candles.asSequence()
+            .filter { candle ->
+                candle.closeTime < nowMillis &&
+                    candle.closeTime >= candle.openTime &&
+                    candle.open.isFinite() &&
+                    candle.high.isFinite() &&
+                    candle.low.isFinite() &&
+                    candle.close.isFinite() &&
+                    candle.volume.isFinite() &&
+                    candle.volume >= 0.0 &&
+                    candle.high >= maxOf(candle.open, candle.close) &&
+                    candle.low <= minOf(candle.open, candle.close) &&
+                    candle.high >= candle.low
+            }
+            .toList()
+            .groupBy { it.openTime }
+            .values
+            .map { duplicates -> duplicates.last() }
+            .sortedBy { it.openTime }
 
     fun analyze(
         candles: List<Candle>,
