@@ -34,6 +34,8 @@ fun AnalysisScreen(symbol: String) {
     var supportTimeframe by remember { mutableStateOf("5m") }
 
     var chartExpanded by remember { mutableStateOf(false) }
+    var chartBinanceExpanded by remember(symbol) { mutableStateOf(false) }
+    var chartNobitexExpanded by remember(symbol) { mutableStateOf(false) }
     var supportExpanded by remember { mutableStateOf(false) }
     var supportBinanceExpanded by remember(symbol) { mutableStateOf(false) }
     var supportNobitexExpanded by remember(symbol) { mutableStateOf(false) }
@@ -263,40 +265,31 @@ fun AnalysisScreen(symbol: String) {
                                     )
                                 }
 
-                                chartResults.forEach { chart ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(16.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = Color(0xFF211A32)
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                "${chart.first} - نمودار $timeframe",
-                                                color = analysisPurple,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                val binanceChart = chartResults.firstOrNull { it.first == "Binance" }
+                                val nobitexChart = chartResults.firstOrNull { it.first == "Nobitex" }
+                                val binanceChartError = multiResults.firstOrNull { it.exchange == "Binance" }
+                                    ?.timeframeSignals?.firstOrNull { it.timeframe == timeframe }?.error
+                                val nobitexChartError = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                    ?.timeframeSignals?.firstOrNull { it.timeframe == timeframe }?.error
 
-                                            Text(
-                                                "تعداد کندل: ${chart.second.size}",
-                                                color = Color.LightGray
-                                            )
-
-                                            CandlestickChart(candles = chart.second.takeLast(100))
-
-                                            chart.second.lastOrNull()?.let { last ->
-                                                Text(
-                                                    "آخرین قیمت: ${last.close}",
-                                                    color = Color.White
-                                                )
-                                            }
-                                        }
+                                if (binanceChart != null) {
+                                    ChartSourceDrawer(binanceChart, timeframe, chartBinanceExpanded) {
+                                        chartBinanceExpanded = !chartBinanceExpanded
                                     }
+                                } else {
+                                    SourceStatusDrawer("Binance", chartBinanceExpanded, {
+                                        chartBinanceExpanded = !chartBinanceExpanded
+                                    }, binanceChartError ?: "هنوز داده نمودار از Binance دریافت نشده است.")
+                                }
+
+                                if (nobitexChart != null) {
+                                    ChartSourceDrawer(nobitexChart, timeframe, chartNobitexExpanded) {
+                                        chartNobitexExpanded = !chartNobitexExpanded
+                                    }
+                                } else {
+                                    SourceStatusDrawer("Nobitex", chartNobitexExpanded, {
+                                        chartNobitexExpanded = !chartNobitexExpanded
+                                    }, nobitexChartError ?: "هنوز داده نمودار از Nobitex دریافت نشده است.")
                                 }
                             }
                         }
@@ -606,7 +599,7 @@ private fun ExchangeMultiTimeframeSummary(result: ExchangeMultiTimeframeAnalysis
             val signalText = when (period.finalType) {
                 SignalType.BUY -> "خرید"
                 SignalType.SELL -> "فروش"
-                SignalType.HOLD -> "نگهداری"
+                SignalType.HOLD -> "صبر"
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -654,6 +647,37 @@ private fun ExchangeMultiTimeframeSummary(result: ExchangeMultiTimeframeAnalysis
                     color = Color(0xFFFBBF24),
                     fontSize = 12.sp
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChartSourceDrawer(
+    chart: Pair<String, List<Candle>>,
+    timeframe: String,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(chart.first, color = analysisPurple, fontWeight = FontWeight.Bold)
+                    Text(if (expanded) "▲" else "▼", color = analysisPurple)
+                }
+            }
+            if (expanded) {
+                Text("نمودار قیمت - $timeframe", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("تعداد کندل: ${chart.second.size}", color = Color.LightGray)
+                CandlestickChart(candles = chart.second.takeLast(100))
+                chart.second.lastOrNull()?.let { last ->
+                    Text("آخرین قیمت: ${last.close}", color = Color.White)
+                }
             }
         }
     }
