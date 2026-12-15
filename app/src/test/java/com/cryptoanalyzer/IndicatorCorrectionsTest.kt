@@ -3,6 +3,7 @@ package com.cryptoanalyzer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.math.abs
 
 class IndicatorCorrectionsTest {
     private fun candle(
@@ -104,5 +105,55 @@ class IndicatorCorrectionsTest {
         val withoutOpenCandle = SupportResistanceEngine.analyze(candles.dropLast(1), nowMillis = 80L)
 
         assertEquals(withoutOpenCandle, withOpenCandle)
+    }
+    @Test
+    fun atrIncludesGapFromPreviousClose() {
+        val candles = listOf(
+            candle(0, high = 11.0, low = 9.0, close = 10.0, closeTime = 10),
+            candle(1, high = 15.0, low = 14.0, close = 14.5, closeTime = 20)
+        )
+        val atr = TechnicalIndicators.atr(candles, period = 2)
+        assertEquals(3.5, atr[1]!!, 1e-9)
+    }
+
+    @Test
+    fun holdSignalDoesNotExposeDirectionalRiskLevels() {
+        val candles = (0 until 70).map { index ->
+            Candle(
+                openTime = index.toLong(),
+                open = 100.0,
+                high = 101.0,
+                low = 99.0,
+                close = 100.0,
+                volume = 1.0,
+                closeTime = index + 1L
+            )
+        }
+        val signal = SignalEngine.analyze(candles, nowMillis = 1_000L)
+        assertEquals(SignalType.HOLD, signal?.type)
+        assertNull(signal?.stopLoss)
+        assertNull(signal?.takeProfit1)
+        assertNull(signal?.takeProfit2)
+    }
+
+    @Test
+    fun flatPivotPlateauIsCountedOnlyOnce() {
+        val candles = (0 until 80).map { index ->
+            val high = if (index == 20 || index == 21) 120.0 else 105.0
+            Candle(
+                openTime = index.toLong(),
+                open = 100.0,
+                high = high,
+                low = 95.0,
+                close = 100.0,
+                volume = 1.0,
+                closeTime = index + 1L
+            )
+        }
+        val levels = SupportResistanceEngine.analyze(candles, nowMillis = 1_000L)
+        val plateauResistance = levels.firstOrNull {
+            it.side == LevelSide.RESISTANCE && abs(it.price - 120.0) < 1e-9
+        }
+        assertEquals(1, plateauResistance?.touches)
     }
 }
