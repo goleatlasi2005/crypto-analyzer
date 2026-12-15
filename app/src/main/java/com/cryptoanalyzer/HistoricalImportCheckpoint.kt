@@ -3,8 +3,7 @@ package com.cryptoanalyzer
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import org.json.JSONArray
-import org.json.JSONObject
+import java.util.Properties
 
 /**
  * Durable, series-level checkpoint. A process death may restart the currently
@@ -27,16 +26,15 @@ internal class HistoricalImportCheckpoint private constructor(
         if (!directory.exists() && !directory.mkdirs()) {
             error("پوشه ذخیره وضعیت دریافت تاریخچه ساخته نشد.")
         }
-        val json = JSONObject()
-            .put("version", 1)
-            .put("startTimeMillis", range.startTimeMillis)
-            .put("endTimeExclusiveMillis", range.endTimeExclusiveMillis)
-            .put("completed", JSONArray().also { array ->
-                completed.sorted().forEach(array::put)
-            })
+        val properties = Properties().apply {
+            setProperty("version", "1")
+            setProperty("startTimeMillis", range.startTimeMillis.toString())
+            setProperty("endTimeExclusiveMillis", range.endTimeExclusiveMillis.toString())
+            setProperty("completed", completed.sorted().joinToString("|"))
+        }
         val target = File(directory, CHECKPOINT_FILE)
         val temporary = File(directory, "$CHECKPOINT_FILE.tmp")
-        temporary.writeText(json.toString(), Charsets.UTF_8)
+        temporary.outputStream().use { properties.store(it, "Historical import checkpoint") }
         try {
             Files.move(
                 temporary.toPath(), target.toPath(),
@@ -48,21 +46,21 @@ internal class HistoricalImportCheckpoint private constructor(
     }
 
     companion object {
-        private const val CHECKPOINT_FILE = "import-checkpoint.json"
+        private const val CHECKPOINT_FILE = "import-checkpoint.properties"
 
         fun loadOrCreate(directory: File, nowMillis: Long): HistoricalImportCheckpoint {
             val file = File(directory, CHECKPOINT_FILE)
             if (file.isFile) {
                 try {
-                    val json = JSONObject(file.readText(Charsets.UTF_8))
+                    val properties = Properties().apply {
+                        file.inputStream().use(::load)
+                    }
                     val range = HistoricalDateRange(
-                        json.getLong("startTimeMillis"),
-                        json.getLong("endTimeExclusiveMillis")
+                        properties.getProperty("startTimeMillis").toLong(),
+                        properties.getProperty("endTimeExclusiveMillis").toLong()
                     )
-                    val array = json.optJSONArray("completed") ?: JSONArray()
-                    val completed = buildSet {
-                        for (index in 0 until array.length()) add(array.getString(index))
-                    }.toMutableSet()
+                    val completed = properties.getProperty("completed", "")
+                        .split('|').filter { it.isNotBlank() }.toMutableSet()
                     return HistoricalImportCheckpoint(directory, range, completed)
                 } catch (_: Exception) {
                     // A corrupt checkpoint must not prevent a fresh, safe import.
