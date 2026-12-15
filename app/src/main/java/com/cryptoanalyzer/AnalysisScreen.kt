@@ -175,6 +175,10 @@ fun AnalysisScreen(symbol: String) {
                     }
                 }
 
+                item {
+                    HistoricalImportPanel()
+                }
+
                 // بخش کشویی نمودار
                 item {
                     Card(
