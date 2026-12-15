@@ -96,18 +96,18 @@ fun HistoricalImportPanel() {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 progress?.let { current ->
                     Text(
-                        "مجموعه \${current.completedSeries} از \${current.totalSeries}",
+                        "مجموعه ${current.completedSeries} از ${current.totalSeries}",
                         color = Color.White,
                         fontSize = 13.sp
                     )
                     Text(
-                        "\${current.currentRequest.exchange} · \${current.currentRequest.symbol} · \${current.currentRequest.timeframe}",
+                        "${current.currentRequest.exchange} · ${current.currentRequest.symbol} · ${current.currentRequest.timeframe}",
                         color = Color.LightGray,
                         fontSize = 12.sp
                     )
                     current.pageProgress?.let { page ->
                         Text(
-                            "صفحه‌های دریافت‌شده: \${page.pagesFetched} | کندل‌های خام: \${page.rawCandlesReceived}",
+                            "صفحه‌های دریافت‌شده: ${page.pagesFetched} | کندل‌های خام: ${page.rawCandlesReceived}",
                             color = Color.LightGray,
                             fontSize = 12.sp
                         )
@@ -122,12 +122,12 @@ fun HistoricalImportPanel() {
 
             result?.let { completed ->
                 Text(
-                    "پایان دریافت: \${completed.successfulSeries} موفق، \${completed.failedSeries} ناموفق",
+                    "پایان دریافت: ${completed.successfulSeries} موفق، ${completed.failedSeries} ناموفق",
                     color = if (completed.failedSeries == 0) Color(0xFF86EFAC) else Color(0xFFFBBF24),
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "تعداد کل کندل‌های معتبر: \${completed.totalCandles}",
+                    "تعداد کل کندل‌های معتبر: ${completed.totalCandles}",
                     color = Color.White,
                     fontSize = 13.sp
                 )
@@ -138,7 +138,7 @@ fun HistoricalImportPanel() {
                 )
                 completed.series.filter { it.error != null }.forEach { failed ->
                     Text(
-                        "\${failed.request.exchange} · \${failed.request.symbol} · \${failed.request.timeframe}: \${failed.error}",
+                        "${failed.request.exchange} · ${failed.request.symbol} · ${failed.request.timeframe}: ${failed.error}",
                         color = Color(0xFFFCA5A5),
                         fontSize = 12.sp
                     )
