@@ -65,9 +65,9 @@ object TrendEngine {
         val lows = pivots.second.takeLast(2)
         val structureScore = when {
             highs.size == 2 && lows.size == 2 &&
-                highs[1].second > highs[0].second && lows[1].second > lows[0].second -> 35
+                highs[1].value > highs[0].value && lows[1].value > lows[0].value -> 35
             highs.size == 2 && lows.size == 2 &&
-                highs[1].second < highs[0].second && lows[1].second < lows[0].second -> -35
+                highs[1].value < highs[0].value && lows[1].value < lows[0].value -> -35
             else -> 0
         }
         score += structureScore
