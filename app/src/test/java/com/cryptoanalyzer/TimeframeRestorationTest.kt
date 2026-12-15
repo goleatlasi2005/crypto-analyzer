@@ -14,7 +14,12 @@ class TimeframeRestorationTest {
 
     @Test
     fun nobitexUsesThirtyMinuteResolution() {
-        assertEquals(30, nobitexResolution("30m"))
+        assertEquals("5", nobitexResolution("5m"))
+        assertEquals("15", nobitexResolution("15m"))
+        assertEquals("30", nobitexResolution("30m"))
+        assertEquals("60", nobitexResolution("1h"))
+        assertEquals("240", nobitexResolution("4h"))
+        assertEquals("D", nobitexResolution("1d"))
     }
 
     @Test

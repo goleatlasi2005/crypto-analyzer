@@ -35,6 +35,11 @@ fun AnalysisScreen(symbol: String) {
 
     var chartExpanded by remember { mutableStateOf(false) }
     var supportExpanded by remember { mutableStateOf(false) }
+    var supportBinanceExpanded by remember(symbol) { mutableStateOf(false) }
+    var supportNobitexExpanded by remember(symbol) { mutableStateOf(false) }
+    var signalExpanded by remember(symbol) { mutableStateOf(false) }
+    var signalBinanceExpanded by remember(symbol) { mutableStateOf(false) }
+    var signalNobitexExpanded by remember(symbol) { mutableStateOf(false) }
     var multiAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
     var binanceAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
     var nobitexAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
@@ -389,58 +394,29 @@ fun AnalysisScreen(symbol: String) {
                                     )
                                 }
 
-                                supportResults.forEach { exchangeResult ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = Color(0xFF211A32)
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                "${exchangeResult.first} - $supportTimeframe",
-                                                color = analysisPurple,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-
-                                            if (exchangeResult.second.isEmpty()) {
-                                                Text(
-                                                    "سطح قابل محاسبه‌ای با داده فعلی پیدا نشد.",
-                                                    color = Color.LightGray
-                                                )
-                                            }
-
-                                            exchangeResult.second.forEach { level ->
-                                                val sideText =
-                                                    if (level.side == LevelSide.SUPPORT)
-                                                        "حمایت"
-                                                    else
-                                                        "مقاومت"
-
-                                                val sideColor =
-                                                    if (level.side == LevelSide.SUPPORT)
-                                                        Color(0xFF4ADE80)
-                                                    else
-                                                        Color(0xFFF87171)
-
-                                                Text(
-                                                    "$sideText | ${level.kind} | قیمت: ${level.price}",
-                                                    color = sideColor,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-
-                                                Text(
-                                                    "فاصله: ${"%.2f".format(level.distancePercent)}٪ | قدرت تخمینی: ${level.strength}/100 | برخوردهای محوری: ${level.touches}",
-                                                    color = Color.LightGray,
-                                                    fontSize = 12.sp
-                                                )
-                                            }
-                                        }
+                                val binanceSupport = supportResults.firstOrNull { it.first == "Binance" }
+                                val nobitexSupport = supportResults.firstOrNull { it.first == "Nobitex" }
+                                val binanceSupportError = multiResults.firstOrNull { it.exchange == "Binance" }
+                                    ?.timeframeSignals?.firstOrNull { it.timeframe == supportTimeframe }?.error
+                                val nobitexSupportError = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                    ?.timeframeSignals?.firstOrNull { it.timeframe == supportTimeframe }?.error
+                                if (binanceSupport != null) {
+                                    SupportResistanceSourceDrawer(binanceSupport, supportTimeframe, supportBinanceExpanded) {
+                                        supportBinanceExpanded = !supportBinanceExpanded
                                     }
+                                } else {
+                                    SourceStatusDrawer("Binance", supportBinanceExpanded, {
+                                        supportBinanceExpanded = !supportBinanceExpanded
+                                    }, binanceSupportError ?: "هنوز داده حمایت و مقاومت Binance برای $supportTimeframe دریافت نشده است.")
+                                }
+                                if (nobitexSupport != null) {
+                                    SupportResistanceSourceDrawer(nobitexSupport, supportTimeframe, supportNobitexExpanded) {
+                                        supportNobitexExpanded = !supportNobitexExpanded
+                                    }
+                                } else {
+                                    SourceStatusDrawer("Nobitex", supportNobitexExpanded, {
+                                        supportNobitexExpanded = !supportNobitexExpanded
+                                    }, nobitexSupportError ?: "هنوز داده حمایت و مقاومت Nobitex برای $supportTimeframe دریافت نشده است.")
                                 }
 
                                 Text(
@@ -565,6 +541,45 @@ fun AnalysisScreen(symbol: String) {
                 }
 
                 item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = analysisCard)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TextButton(onClick = { signalExpanded = !signalExpanded }, modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("🎯 سیگنال اختصاصی", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (signalExpanded) "▲" else "▼", color = analysisPurple, fontSize = 18.sp)
+                                }
+                            }
+                            if (signalExpanded) {
+                                val binanceResult = multiResults.firstOrNull { it.exchange == "Binance" }
+                                val nobitexResult = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                if (binanceResult != null) {
+                                    SignalSourceDrawer(binanceResult, signalBinanceExpanded) {
+                                        signalBinanceExpanded = !signalBinanceExpanded
+                                    }
+                                } else {
+                                    SourceStatusDrawer("Binance", signalBinanceExpanded, {
+                                        signalBinanceExpanded = !signalBinanceExpanded
+                                    }, "در انتظار دریافت داده‌های اختصاصی Binance...")
+                                }
+                                if (nobitexResult != null) {
+                                    SignalSourceDrawer(nobitexResult, signalNobitexExpanded) {
+                                        signalNobitexExpanded = !signalNobitexExpanded
+                                    }
+                                } else {
+                                    SourceStatusDrawer("Nobitex", signalNobitexExpanded, {
+                                        signalNobitexExpanded = !signalNobitexExpanded
+                                    }, "در انتظار دریافت داده‌های اختصاصی Nobitex...")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
                     Text(
                         "نسبت ریسک به بازده بر اساس فاصله قیمت ورود تا حد ضرر و اهداف محاسبه می‌شود. این نسبت تخمینی است و سودآوری معامله را تضمین نمی‌کند. نمودارها از داده‌های صرافی‌ها رسم می‌شوند و امتیاز یا درصد توافق، احتمال موفقیت معامله نیست.",
                         color = Color.Gray,
@@ -641,7 +656,78 @@ private fun ExchangeMultiTimeframeSummary(result: ExchangeMultiTimeframeAnalysis
                 )
             }
         }
-        Divider(color = Color.DarkGray)
-        TimeframeSignalTabs(result)
     }
 }
+
+@Composable
+private fun SourceStatusDrawer(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    message: String
+) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(title, color = analysisPurple, fontWeight = FontWeight.Bold)
+                    Text(if (expanded) "▲" else "▼", color = analysisPurple)
+                }
+            }
+            if (expanded) Text(message, color = Color.LightGray, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun SignalSourceDrawer(
+    result: ExchangeMultiTimeframeAnalysis,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(result.exchange, color = analysisPurple, fontWeight = FontWeight.Bold)
+                    Text(if (expanded) "▲" else "▼", color = analysisPurple)
+                }
+            }
+            if (expanded) TimeframeSignalTabs(result)
+        }
+    }
+}
+
+@Composable
+private fun SupportResistanceSourceDrawer(
+    result: Pair<String, List<SupportResistanceLevel>>,
+    timeframe: String,
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(result.first, color = analysisPurple, fontWeight = FontWeight.Bold)
+                    Text(if (expanded) "▲" else "▼", color = analysisPurple)
+                }
+            }
+            if (expanded) {
+                Text("تایم‌فریم: $timeframe", color = Color.LightGray, fontSize = 12.sp)
+                if (result.second.isEmpty()) Text("سطح قابل محاسبه‌ای با داده فعلی پیدا نشد.", color = Color.LightGray)
+                result.second.forEach { level ->
+                    val sideText = if (level.side == LevelSide.SUPPORT) "حمایت" else "مقاومت"
+                    val sideColor = if (level.side == LevelSide.SUPPORT) Color(0xFF4ADE80) else Color(0xFFF87171)
+                    Text("$sideText | ${level.kind} | قیمت: ${level.price}", color = sideColor, fontWeight = FontWeight.Bold)
+                    Text(
+                        "فاصله: ${"%.2f".format(level.distancePercent)}٪ | قدرت تخمینی: ${level.strength}/100 | برخوردهای محوری: ${level.touches}",
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+

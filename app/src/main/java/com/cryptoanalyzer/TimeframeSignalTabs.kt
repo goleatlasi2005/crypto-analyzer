@@ -23,10 +23,6 @@ import java.util.Locale
 
 @Composable
 fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
-    var sectionExpanded by remember(result.exchange, result.symbol) {
-        mutableStateOf(false)
-    }
-
     var selectedTimeframe by remember(result.exchange, result.symbol) {
         mutableStateOf("1h")
     }
@@ -64,30 +60,6 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    sectionExpanded = !sectionExpanded
-                }
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "سیگنال اختصاصی هر تایم‌فریم",
-                color = Color(0xFFB68CFF),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                if (sectionExpanded) "▲" else "▼",
-                color = Color(0xFFB68CFF),
-                fontSize = 18.sp
-            )
-        }
-
-        if (sectionExpanded) {
             listOf(
                 listOf("5m", "15m", "30m"),
                 listOf("1h", "4h", "1d")
@@ -127,10 +99,23 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
                         )
                     }
 
+                    if (selectedFrame?.candles?.isNotEmpty() == true) {
+                        val closedCount = SignalEngine.closedCandles(
+                            selectedFrame.candles,
+                            System.currentTimeMillis()
+                        ).size
+                        Text(
+                            "کندل‌های دریافت‌شده: ${selectedFrame.candles.size} | کندل‌های بسته‌شده معتبر: $closedCount",
+                            color = Color.LightGray,
+                            fontSize = 12.sp
+                        )
+                    }
+
                     if (selectedSignal == null) {
                         Text(
-                            "برای این تایم‌فریم داده کافی دریافت نشده است.",
-                            color = Color.LightGray
+                            selectedFrame?.error ?: "برای این تایم‌فریم سیگنالی تولید نشده است.",
+                            color = Color(0xFFFBBF24),
+                            fontSize = 12.sp
                         )
                     } else {
                         Text(
@@ -201,6 +186,5 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
                     }
                 }
             }
-        }
     }
 }

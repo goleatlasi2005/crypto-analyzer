@@ -46,13 +46,22 @@ class AnalysisRepository(
         val series = fetch()
         val now = System.currentTimeMillis()
         val completedCandles = SignalEngine.closedCandles(series.candles, now)
+        val signal = SignalEngine.analyze(series.candles, now)
+        val analysisError = when {
+            completedCandles.size < 60 ->
+                "داده دریافت شد، اما فقط ${completedCandles.size} کندل بسته‌شده معتبر وجود دارد؛ حداقل ۶۰ کندل لازم است."
+            signal == null ->
+                "۶۰ کندل یا بیشتر دریافت شد، اما محاسبه یکی از اندیکاتورها نتیجه معتبر نداد."
+            else -> null
+        }
         ExchangeAnalysis(
             exchange = exchange,
             symbol = symbol,
             timeframe = timeframe,
             candles = series.candles,
-            signal = SignalEngine.analyze(series.candles, now),
-            lastCandleTime = completedCandles.lastOrNull()?.closeTime
+            signal = signal,
+            lastCandleTime = completedCandles.lastOrNull()?.closeTime,
+            error = analysisError
         )
     } catch (error: Throwable) {
         if (error is CancellationException) throw error
