@@ -4,7 +4,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 
-data class TimeframeSignal(val timeframe: String, val signal: TradingSignal?, val error: String? = null)
+data class TimeframeSignal(
+    val timeframe: String,
+    val signal: TradingSignal?,
+    val error: String? = null,
+    val lastCandleTime: Long? = null,
+    val candles: List<Candle> = emptyList()
+)
 
 data class TimeframeGroupAnalysis(
     val timeframes: List<String>,
@@ -76,28 +82,71 @@ class MultiTimeframeAnalysisRepository(
         return TimeframeGroupAnalysis(groupTimeframes, finalType, normalizedScore, agreement, reference)
     }
 
-    suspend fun analyze(symbol: String): List<ExchangeMultiTimeframeAnalysis> = coroutineScope {
-        val tasks = supportedTimeframes.map { timeframe ->
-            async { timeframe to analysisRepository.analyze(symbol, timeframe) }
-        }
-        val results = tasks.map { it.await() }
-        val exchanges = results.flatMap { (_, list) -> list.map { it.exchange } }.distinct()
-
-        exchanges.map { exchange ->
-            val frameSignals = results.map { (timeframe, list) ->
-                TimeframeSignal(
-                    timeframe,
-                    list.firstOrNull { it.exchange == exchange }?.signal,
-                    list.firstOrNull { it.exchange == exchange }?.error
+    suspend fun analyzeTimeframe(
+        symbol: String,
+        timeframe: String,
+        forceRefresh: Boolean = false
+    ): List<ExchangeMultiTimeframeAnalysis> {
+        require(timeframe in supportedTimeframes) { "تایم‌فریم پشتیبانی نمی‌شود: $timeframe" }
+        val results = analysisRepository.analyze(symbol, timeframe, forceRefresh)
+        return results.map { result ->
+            buildExchangeResult(
+                result.exchange,
+                symbol,
+                listOf(
+                    TimeframeSignal(
+                        timeframe = timeframe,
+                        signal = result.signal,
+                        error = result.error,
+                        lastCandleTime = result.lastCandleTime,
+                        candles = result.candles
+                    )
                 )
-            }
-            ExchangeMultiTimeframeAnalysis(
-                exchange = exchange,
-                symbol = symbol,
-                timeframeSignals = frameSignals,
-                shortTerm = aggregateGroup(frameSignals, shortTermTimeframes),
-                mediumTerm = aggregateGroup(frameSignals, mediumTermTimeframes)
             )
         }
     }
+
+    suspend fun analyze(
+        symbol: String,
+        forceRefresh: Boolean = false
+    ): List<ExchangeMultiTimeframeAnalysis> = coroutineScope {
+        val tasks = supportedTimeframes.map { timeframe ->
+            async { analyzeTimeframe(symbol, timeframe, forceRefresh) }
+        }
+        tasks.map { it.await() }.fold(emptyList()) { accumulated, next ->
+            mergeTimeframeResults(accumulated, next)
+        }
+    }
+
+    fun mergeTimeframeResults(
+        current: List<ExchangeMultiTimeframeAnalysis>,
+        incoming: List<ExchangeMultiTimeframeAnalysis>
+    ): List<ExchangeMultiTimeframeAnalysis> {
+        val exchanges = (current.map { it.exchange } + incoming.map { it.exchange }).distinct()
+        val symbol = incoming.firstOrNull()?.symbol ?: current.firstOrNull()?.symbol.orEmpty()
+        return exchanges.map { exchange ->
+            val existingFrames = current.firstOrNull { it.exchange == exchange }
+                ?.timeframeSignals.orEmpty()
+            val updatedFrames = incoming.firstOrNull { it.exchange == exchange }
+                ?.timeframeSignals.orEmpty()
+            val mergedFrames = supportedTimeframes.map { timeframe ->
+                updatedFrames.firstOrNull { it.timeframe == timeframe }
+                    ?: existingFrames.firstOrNull { it.timeframe == timeframe }
+                    ?: TimeframeSignal(timeframe, null)
+            }
+            buildExchangeResult(exchange, symbol, mergedFrames)
+        }
+    }
+
+    private fun buildExchangeResult(
+        exchange: String,
+        symbol: String,
+        frames: List<TimeframeSignal>
+    ) = ExchangeMultiTimeframeAnalysis(
+        exchange = exchange,
+        symbol = symbol,
+        timeframeSignals = frames,
+        shortTerm = aggregateGroup(frames, shortTermTimeframes),
+        mediumTerm = aggregateGroup(frames, mediumTermTimeframes)
+    )
 }
