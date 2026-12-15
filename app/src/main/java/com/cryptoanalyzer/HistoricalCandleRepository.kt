@@ -80,7 +80,7 @@ class HistoricalCandleRepository(
 ) {
     suspend fun fetch(
         request: HistoricalCandleRequest,
-        onProgress: (HistoricalFetchProgress) -> Unit = {}
+        onProgress: suspend (HistoricalFetchProgress) -> Unit = {}
     ): HistoricalCandleDataset = withContext(Dispatchers.IO) {
         val raw = mutableListOf<Candle>()
         var pages = 0
