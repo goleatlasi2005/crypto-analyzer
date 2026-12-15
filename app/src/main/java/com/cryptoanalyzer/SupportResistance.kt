@@ -1,4 +1,3 @@
-
 package com.cryptoanalyzer
 
 import kotlin.math.abs
@@ -20,17 +19,18 @@ data class SupportResistanceLevel(
 object SupportResistanceEngine {
 
     fun analyze(
-        candles: List<Candle>
+        candles: List<Candle>,
+        nowMillis: Long = System.currentTimeMillis()
     ): List<SupportResistanceLevel> {
+        val completedCandles = SignalEngine.closedCandles(candles, nowMillis)
+        if (completedCandles.size < 60) return emptyList()
 
-        if (candles.size < 60) return emptyList()
-
-        val currentPrice = candles.last().close
+        val currentPrice = completedCandles.last().close
         if (currentPrice <= 0.0) return emptyList()
 
-        val recent = candles.takeLast(200)
-        val atr = TechnicalIndicators.atr(recent)
-            .lastOrNull() ?: return emptyList()
+        val recent = completedCandles.takeLast(200)
+        val atr = TechnicalIndicators.atr(recent).lastOrNull() ?: return emptyList()
+        if (!atr.isFinite() || atr <= 0.0) return emptyList()
 
         val tolerance = maxOf(
             atr * 0.35,
@@ -128,7 +128,7 @@ object SupportResistanceEngine {
             .distinctBy { (it / tolerance).toLong() }
             .mapNotNull { price ->
 
-                if (price <= 0.0) return@mapNotNull null
+                if (!price.isFinite() || price <= 0.0) return@mapNotNull null
 
                 val side = if (price <= currentPrice) {
                     LevelSide.SUPPORT
