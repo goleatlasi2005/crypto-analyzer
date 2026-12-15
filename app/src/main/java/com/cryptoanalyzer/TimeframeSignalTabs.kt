@@ -52,7 +52,7 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
     val signalText = when (selectedSignal?.type) {
         SignalType.BUY -> "خرید"
         SignalType.SELL -> "فروش"
-        SignalType.HOLD -> "نگهداری"
+        SignalType.HOLD -> "صبر"
         null -> "داده کافی نیست"
     }
 
