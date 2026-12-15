@@ -472,98 +472,61 @@ fun AnalysisScreen(symbol: String) {
                 }
 
                 items(multiResults) { result ->
-
-                    val signalColor = when (result.finalType) {
-                        SignalType.BUY -> Color(0xFF4ADE80)
-                        SignalType.SELL -> Color(0xFFF87171)
-                        SignalType.HOLD -> Color(0xFFFBBF24)
-                    }
-
-                    val signalText = when (result.finalType) {
-                        SignalType.BUY -> "خرید"
-                        SignalType.SELL -> "فروش"
-                        SignalType.HOLD -> "نگهداری"
-                    }
-
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = analysisCard
-                        )
+                        colors = CardDefaults.cardColors(containerColor = analysisCard)
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                result.exchange,
-                                color = analysisPurple,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text(result.exchange, color = analysisPurple, fontSize = 19.sp, fontWeight = FontWeight.Bold)
 
-                            Text(
-                                "سیگنال نهایی: $signalText",
-                                color = signalColor,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            listOf(
+                                "تحلیل کوتاه‌مدت" to result.shortTerm,
+                                "تحلیل میان‌مدت" to result.mediumTerm
+                            ).forEach { (periodTitle, period) ->
+                                val signalColor = when (period.finalType) {
+                                    SignalType.BUY -> Color(0xFF4ADE80)
+                                    SignalType.SELL -> Color(0xFFF87171)
+                                    SignalType.HOLD -> Color(0xFFFBBF24)
+                                }
+                                val signalText = when (period.finalType) {
+                                    SignalType.BUY -> "خرید"
+                                    SignalType.SELL -> "فروش"
+                                    SignalType.HOLD -> "نگهداری"
+                                }
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Text(periodTitle, color = analysisPurple, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        Text("تایم‌فریم‌های مبنا: ${period.timeframes.joinToString(" • ")}", color = Color.LightGray, fontSize = 12.sp)
+                                        Text("برآیند: $signalText", color = signalColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                        Text("امتیاز ترکیبی: ${period.averageScore} از ۱۰۰", color = Color.White)
+                                        Text("توافق تایم‌فریم‌ها: ${period.agreementPercent}٪", color = Color.White)
 
-                            Text(
-                                "امتیاز ترکیبی: ${result.averageScore} از ۱۰۰",
-                                color = Color.White
-                            )
-
-                            Text(
-                                "توافق تایم‌فریم‌ها: ${result.agreementPercent}٪",
-                                color = Color.White
-                            )
-
-                            Divider(color = Color.DarkGray)
-
-                            TimeframeSignalTabs(result)
-
-                            val reference = result.referenceSignal
-
-                            if (reference != null) {
-                                Divider(color = Color.DarkGray)
-
-                                Text(
-                                    "قیمت ورود: ${reference.entryPrice}",
-                                    color = Color.White
-                                )
-
-                                val stopLoss = reference.stopLoss
-                                val target1 = reference.takeProfit1
-                                val target2 = reference.takeProfit2
-
-                                if (stopLoss != null && target1 != null && target2 != null) {
-                                    Text("حد ضرر: $stopLoss", color = Color(0xFFF87171))
-                                    Text("هدف اول: $target1", color = Color(0xFF4ADE80))
-                                    Text("هدف دوم: $target2", color = Color(0xFF4ADE80))
-
-                                    val risk = abs(reference.entryPrice - stopLoss)
-                                    if (risk > 0.0) {
-                                        val ratio1 = abs(target1 - reference.entryPrice) / risk
-                                        val ratio2 = abs(target2 - reference.entryPrice) / risk
-
-                                        Text(
-                                            "نسبت ریسک به بازده هدف اول: ۱ به ${
-                                                String.format(Locale.US, "%.2f", ratio1)
-                                            }",
-                                            color = Color(0xFF4ADE80),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            "نسبت ریسک به بازده هدف دوم: ۱ به ${
-                                                String.format(Locale.US, "%.2f", ratio2)
-                                            }",
-                                            color = Color(0xFF4ADE80),
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        val reference = period.referenceSignal
+                                        if (reference != null) {
+                                            Divider(color = Color.DarkGray)
+                                            Text("قیمت مرجع: ${reference.entryPrice}", color = Color.White)
+                                            val stopLoss = reference.stopLoss
+                                            val target1 = reference.takeProfit1
+                                            val target2 = reference.takeProfit2
+                                            if (stopLoss != null && target1 != null && target2 != null) {
+                                                Text("حد ضرر: $stopLoss", color = Color(0xFFF87171))
+                                                Text("هدف اول: $target1", color = Color(0xFF4ADE80))
+                                                Text("هدف دوم: $target2", color = Color(0xFF4ADE80))
+                                            }
+                                        } else {
+                                            Text("برای این بازه برآیند جهت‌دار یا داده کافی وجود ندارد.", color = Color.LightGray, fontSize = 12.sp)
+                                        }
                                     }
                                 }
                             }
+                            Divider(color = Color.DarkGray)
+                            TimeframeSignalTabs(result)
                         }
                     }
                 }
