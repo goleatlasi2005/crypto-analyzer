@@ -83,8 +83,8 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
 
         if (sectionExpanded) {
             listOf(
-                listOf("5m", "15m", "1h"),
-                listOf("4h", "1d", "1w")
+                listOf("5m", "15m", "30m"),
+                listOf("1h", "4h", "1d")
             ).forEach { rowFrames ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     rowFrames.forEach { frame ->
