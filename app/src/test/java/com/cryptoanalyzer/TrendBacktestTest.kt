@@ -50,8 +50,8 @@ class TrendBacktestTest {
                 )
             }
 
-        val first = TrendEngine.analyze(pointInTime).direction
-        val second = TrendEngine.analyze(changedFuture.take(220)).direction
+        val first = TrendBacktest.predictAt(original, 219)
+        val second = TrendBacktest.predictAt(changedFuture, 219)
         assertEquals(first, second)
     }
 
