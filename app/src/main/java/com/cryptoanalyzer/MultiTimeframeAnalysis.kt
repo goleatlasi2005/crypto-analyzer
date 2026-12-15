@@ -26,10 +26,10 @@ class MultiTimeframeAnalysisRepository(
     private val timeframeWeights = linkedMapOf(
         "5m" to 0.5,
         "15m" to 0.75,
+        "30m" to 0.9,
         "1h" to 1.0,
         "4h" to 1.5,
-        "1d" to 2.0,
-        "1w" to 2.5
+        "1d" to 2.0
     )
 
     private val timeframes = timeframeWeights.keys.toList()
