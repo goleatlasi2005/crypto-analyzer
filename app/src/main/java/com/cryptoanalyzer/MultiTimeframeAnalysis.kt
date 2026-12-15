@@ -85,7 +85,11 @@ class MultiTimeframeAnalysisRepository(
 
         exchanges.map { exchange ->
             val frameSignals = results.map { (timeframe, list) ->
-                TimeframeSignal(\n                    timeframe,\n                    list.firstOrNull { it.exchange == exchange }?.signal,\n                    list.firstOrNull { it.exchange == exchange }?.error\n                )
+                TimeframeSignal(
+                    timeframe,
+                    list.firstOrNull { it.exchange == exchange }?.signal,
+                    list.firstOrNull { it.exchange == exchange }?.error
+                )
             }
             ExchangeMultiTimeframeAnalysis(
                 exchange = exchange,
