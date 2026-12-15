@@ -72,7 +72,7 @@ object TrendBacktest {
             if (!atr.isFinite() || atr <= 0.0) continue
 
             // Crucial anti-lookahead boundary: future candles are not supplied here.
-            val prediction = TrendEngine.analyze(history).direction
+            val prediction = predictAt(candles, index)
             if (prediction !in classes) continue
 
             val futureClose = candles[index + config.horizonCandles].close
@@ -90,6 +90,12 @@ object TrendBacktest {
         val evaluated = matrix.values.sumOf { row -> row.values.sum() }
         val correct = classes.sumOf { matrix.getValue(it).getValue(it) }
         return result(candidateCount, evaluated, correct, matrix)
+    }
+
+    /** Predicts at [index] while deliberately excluding all later candles. */
+    internal fun predictAt(candles: List<Candle>, index: Int): TrendDirection {
+        require(index in candles.indices) { "index must refer to an existing candle" }
+        return TrendEngine.analyze(candles.subList(0, index + 1)).direction
     }
 
     private fun result(
