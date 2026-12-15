@@ -2,6 +2,7 @@ package com.cryptoanalyzer
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 
 data class ExchangeAnalysis(
     val exchange: String,
@@ -30,6 +31,7 @@ class AnalysisRepository(
                     signal = SignalEngine.analyze(series.candles)
                 )
             }.getOrElse { error ->
+                if (error is CancellationException) throw error
                 ExchangeAnalysis(
                     exchange = "Binance",
                     symbol = symbol,
