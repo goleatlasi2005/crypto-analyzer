@@ -8,9 +8,9 @@ data class TradingSignal(
     val type: SignalType,
     val score: Int,
     val entryPrice: Double,
-    val stopLoss: Double,
-    val takeProfit1: Double,
-    val takeProfit2: Double,
+    val stopLoss: Double?,
+    val takeProfit1: Double?,
+    val takeProfit2: Double?,
     val reasons: List<String>
 )
 
@@ -225,17 +225,17 @@ object SignalEngine {
         val stopLoss = when (type) {
             SignalType.BUY -> currentPrice - currentAtr * 1.5
             SignalType.SELL -> currentPrice + currentAtr * 1.5
-            SignalType.HOLD -> currentPrice - currentAtr * 1.5
+            SignalType.HOLD -> null
         }
         val takeProfit1 = when (type) {
             SignalType.BUY -> currentPrice + currentAtr * 2.0
             SignalType.SELL -> currentPrice - currentAtr * 2.0
-            SignalType.HOLD -> currentPrice + currentAtr * 2.0
+            SignalType.HOLD -> null
         }
         val takeProfit2 = when (type) {
             SignalType.BUY -> currentPrice + currentAtr * 3.0
             SignalType.SELL -> currentPrice - currentAtr * 3.0
-            SignalType.HOLD -> currentPrice + currentAtr * 3.0
+            SignalType.HOLD -> null
         }
 
         return TradingSignal(type, score, currentPrice, stopLoss, takeProfit1, takeProfit2, reasons)
