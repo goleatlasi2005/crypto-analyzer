@@ -24,6 +24,37 @@ class TimeframeRestorationTest {
     }
 
     @Test
+    fun shortAndMediumTermAggregatesAreCalculatedIndependently() {
+        fun signal(type: SignalType, score: Int) = TradingSignal(
+            type = type,
+            score = score,
+            entryPrice = 100.0,
+            stopLoss = null,
+            takeProfit1 = null,
+            takeProfit2 = null,
+            reasons = emptyList()
+        )
+
+        val repository = MultiTimeframeAnalysisRepository()
+        val frames = listOf(
+            TimeframeSignal("5m", signal(SignalType.BUY, 45)),
+            TimeframeSignal("15m", signal(SignalType.BUY, 45)),
+            TimeframeSignal("30m", signal(SignalType.BUY, 45)),
+            TimeframeSignal("1h", signal(SignalType.SELL, -45)),
+            TimeframeSignal("4h", signal(SignalType.SELL, -45)),
+            TimeframeSignal("1d", signal(SignalType.SELL, -45))
+        )
+
+        val short = repository.aggregateGroup(frames, MultiTimeframeAnalysisRepository.shortTermTimeframes)
+        val medium = repository.aggregateGroup(frames, MultiTimeframeAnalysisRepository.mediumTermTimeframes)
+
+        assertEquals(SignalType.BUY, short.finalType)
+        assertEquals(SignalType.SELL, medium.finalType)
+        assertEquals(50, short.averageScore)
+        assertEquals(-50, medium.averageScore)
+    }
+
+    @Test
     fun weeklyTimeframeIsNoLongerSupportedByNobitex() {
         val result = runCatching { nobitexResolution("1w") }
         assertEquals(true, result.isFailure)
