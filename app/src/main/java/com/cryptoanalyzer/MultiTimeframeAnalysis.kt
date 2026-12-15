@@ -1,131 +1,98 @@
-
 package com.cryptoanalyzer
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 
-data class TimeframeSignal(
-    val timeframe: String,
-    val signal: TradingSignal?
-)
+data class TimeframeSignal(val timeframe: String, val signal: TradingSignal?)
 
-data class ExchangeMultiTimeframeAnalysis(
-    val exchange: String,
-    val symbol: String,
-    val timeframeSignals: List<TimeframeSignal>,
+data class TimeframeGroupAnalysis(
+    val timeframes: List<String>,
     val finalType: SignalType,
     val averageScore: Int,
     val agreementPercent: Int,
     val referenceSignal: TradingSignal?
 )
 
+data class ExchangeMultiTimeframeAnalysis(
+    val exchange: String,
+    val symbol: String,
+    val timeframeSignals: List<TimeframeSignal>,
+    val shortTerm: TimeframeGroupAnalysis,
+    val mediumTerm: TimeframeGroupAnalysis
+)
+
 class MultiTimeframeAnalysisRepository(
     private val analysisRepository: AnalysisRepository = AnalysisRepository()
 ) {
+    companion object {
+        internal val supportedTimeframes = listOf("5m", "15m", "30m", "1h", "4h", "1d")
+        internal val shortTermTimeframes = listOf("5m", "15m", "30m")
+        internal val mediumTermTimeframes = listOf("1h", "4h", "1d")
+    }
+
     private val timeframeWeights = linkedMapOf(
-        "5m" to 0.5,
-        "15m" to 0.75,
-        "1h" to 1.0,
-        "4h" to 1.5,
-        "1d" to 2.0,
-        "1w" to 2.5
+        "5m" to 0.5, "15m" to 0.75, "30m" to 0.9,
+        "1h" to 1.0, "4h" to 1.5, "1d" to 2.0
     )
 
-    private val timeframes = timeframeWeights.keys.toList()
-
-    suspend fun analyze(
-        symbol: String
-    ): List<ExchangeMultiTimeframeAnalysis> = coroutineScope {
-
-        val tasks = timeframes.map { timeframe ->
-            async {
-                timeframe to analysisRepository.analyze(symbol, timeframe)
-            }
+    internal fun aggregateGroup(
+        frames: List<TimeframeSignal>,
+        groupTimeframes: List<String>
+    ): TimeframeGroupAnalysis {
+        val validSignals = frames.mapNotNull { frame ->
+            val signal = frame.signal ?: return@mapNotNull null
+            val weight = timeframeWeights[frame.timeframe] ?: 0.0
+            if (frame.timeframe !in groupTimeframes || weight <= 0.0) null
+            else Triple(frame.timeframe, signal, weight)
         }
 
-        val resultsByTimeframe = tasks.map { it.await() }
+        if (validSignals.isEmpty()) return TimeframeGroupAnalysis(
+            groupTimeframes, SignalType.HOLD, 0, 0, null
+        )
 
-        val exchanges = resultsByTimeframe
-            .flatMap { (_, results) -> results.map { it.exchange } }
-            .distinct()
+        val totalWeight = validSignals.sumOf { it.third }
+        val weightedRawScore = validSignals.sumOf { (_, signal, weight) ->
+            signal.score * weight
+        } / totalWeight
+        val normalizedScore = (weightedRawScore / 90.0 * 100.0)
+            .toInt().coerceIn(-100, 100)
 
-        exchanges.mapNotNull { exchange ->
+        val buyWeight = validSignals.filter { it.second.type == SignalType.BUY }.sumOf { it.third }
+        val sellWeight = validSignals.filter { it.second.type == SignalType.SELL }.sumOf { it.third }
+        val directionalWeight = buyWeight + sellWeight
+        val finalType = when {
+            normalizedScore >= 45 -> SignalType.BUY
+            normalizedScore <= -45 -> SignalType.SELL
+            else -> SignalType.HOLD
+        }
+        val agreement = if (directionalWeight == 0.0) 0 else
+            (maxOf(buyWeight, sellWeight) * 100.0 / directionalWeight).toInt()
+        val reference = if (finalType == SignalType.HOLD) null else {
+            validSignals.filter { it.second.type == finalType }
+                .maxByOrNull { (_, signal, weight) -> abs(signal.score) * weight }?.second
+        }
 
-            val frameSignals = resultsByTimeframe.map { (timeframe, results) ->
-                val result = results.firstOrNull { it.exchange == exchange }
-                TimeframeSignal(timeframe, result?.signal)
+        return TimeframeGroupAnalysis(groupTimeframes, finalType, normalizedScore, agreement, reference)
+    }
+
+    suspend fun analyze(symbol: String): List<ExchangeMultiTimeframeAnalysis> = coroutineScope {
+        val tasks = supportedTimeframes.map { timeframe ->
+            async { timeframe to analysisRepository.analyze(symbol, timeframe) }
+        }
+        val results = tasks.map { it.await() }
+        val exchanges = results.flatMap { (_, list) -> list.map { it.exchange } }.distinct()
+
+        exchanges.map { exchange ->
+            val frameSignals = results.map { (timeframe, list) ->
+                TimeframeSignal(timeframe, list.firstOrNull { it.exchange == exchange }?.signal)
             }
-
-            val validSignals = frameSignals.mapNotNull { frame ->
-                val signal = frame.signal ?: return@mapNotNull null
-                Triple(
-                    frame.timeframe,
-                    signal,
-                    timeframeWeights[frame.timeframe] ?: 0.0
-                )
-            }.filter { it.third > 0.0 }
-
-            if (validSignals.isEmpty()) {
-                return@mapNotNull null
-            }
-
-            val totalWeight = validSignals.sumOf { it.third }
-
-            val weightedRawScore = validSignals.sumOf { (_, signal, weight) ->
-                signal.score * weight
-            } / totalWeight
-
-            val normalizedScore = (weightedRawScore / 90.0 * 100.0)
-                .toInt()
-                .coerceIn(-100, 100)
-
-            val buyWeight = validSignals
-                .filter { it.second.type == SignalType.BUY }
-                .sumOf { it.third }
-
-            val sellWeight = validSignals
-                .filter { it.second.type == SignalType.SELL }
-                .sumOf { it.third }
-
-            val directionalWeight = buyWeight + sellWeight
-
-            val finalType = when {
-                normalizedScore >= 45 -> SignalType.BUY
-                normalizedScore <= -45 -> SignalType.SELL
-                else -> SignalType.HOLD
-            }
-
-            val agreementPercent = if (directionalWeight == 0.0) {
-                0
-            } else {
-                (maxOf(buyWeight, sellWeight) * 100.0 / directionalWeight)
-                    .toInt()
-            }
-
-            // انتخاب قوی‌ترین سیگنال هم‌جهت با نتیجه نهایی
-            // با در نظر گرفتن وزن تایم‌فریم
-            val referenceSignal = if (finalType == SignalType.HOLD) {
-                null
-            } else {
-                validSignals
-                    .filter { it.second.type == finalType }
-                    .maxByOrNull { (_, signal, weight) ->
-                        abs(signal.score) * weight
-                    }?.second
-                    ?: validSignals.maxByOrNull { (_, signal, weight) ->
-                        abs(signal.score) * weight
-                    }?.second
-            }
-
             ExchangeMultiTimeframeAnalysis(
                 exchange = exchange,
                 symbol = symbol,
                 timeframeSignals = frameSignals,
-                finalType = finalType,
-                averageScore = normalizedScore,
-                agreementPercent = agreementPercent,
-                referenceSignal = referenceSignal
+                shortTerm = aggregateGroup(frameSignals, shortTermTimeframes),
+                mediumTerm = aggregateGroup(frameSignals, mediumTermTimeframes)
             )
         }
     }
