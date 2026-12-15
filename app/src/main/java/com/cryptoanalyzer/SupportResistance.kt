@@ -42,13 +42,13 @@ object SupportResistanceEngine {
         for (i in 2 until recent.size - 2) {
             val candle = recent[i]
 
-            val isHigh = (i - 2..i + 2)
-                .filter { it != i }
-                .all { recent[it].high <= candle.high }
+            // For equal-price plateaus, select only the first candle. This
+            // avoids counting every candle in a flat top/bottom as a pivot.
+            val isHigh = (i - 2 until i).all { recent[it].high < candle.high } &&
+                (i + 1..i + 2).all { recent[it].high <= candle.high }
 
-            val isLow = (i - 2..i + 2)
-                .filter { it != i }
-                .all { recent[it].low >= candle.low }
+            val isLow = (i - 2 until i).all { recent[it].low > candle.low } &&
+                (i + 1..i + 2).all { recent[it].low >= candle.low }
 
             if (isHigh) {
                 rawPivots.add(candle.high to LevelSide.RESISTANCE)
@@ -72,8 +72,10 @@ object SupportResistanceEngine {
             for (price in points) {
                 val cluster = clusters.lastOrNull()
 
+                // Bound the full cluster width; comparing only to a moving
+                // average can chain together distant levels.
                 if (cluster != null &&
-                    abs(price - cluster.average()) <= tolerance
+                    price - cluster.first() <= tolerance
                 ) {
                     cluster.add(price)
                 } else {
