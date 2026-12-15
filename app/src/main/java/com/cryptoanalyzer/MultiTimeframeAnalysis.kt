@@ -9,7 +9,8 @@ data class TimeframeSignal(
     val signal: TradingSignal?,
     val error: String? = null,
     val lastCandleTime: Long? = null,
-    val candles: List<Candle> = emptyList()
+    val candles: List<Candle> = emptyList(),
+    val trend: TrendAssessment? = null
 )
 
 data class TimeframeGroupAnalysis(
@@ -145,7 +146,10 @@ class MultiTimeframeAnalysisRepository(
     ) = ExchangeMultiTimeframeAnalysis(
         exchange = exchange,
         symbol = symbol,
-        timeframeSignals = frames,
+        timeframeSignals = frames.map { frame ->
+            val closed = SignalEngine.closedCandles(frame.candles, System.currentTimeMillis())
+            frame.copy(trend = TrendEngine.analyze(closed))
+        },
         shortTerm = aggregateGroup(frames, shortTermTimeframes),
         mediumTerm = aggregateGroup(frames, mediumTermTimeframes)
     )
