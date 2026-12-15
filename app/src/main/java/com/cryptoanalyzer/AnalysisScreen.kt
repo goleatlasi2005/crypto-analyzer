@@ -533,51 +533,35 @@ fun AnalysisScreen(symbol: String) {
                                     color = Color.White
                                 )
 
-                                Text(
-                                    "حد ضرر: ${reference.stopLoss}",
-                                    color = Color(0xFFF87171)
-                                )
+                                val stopLoss = reference.stopLoss
+                                val target1 = reference.takeProfit1
+                                val target2 = reference.takeProfit2
 
-                                Text(
-                                    "هدف اول: ${reference.takeProfit1}",
-                                    color = Color(0xFF4ADE80)
-                                )
+                                if (stopLoss != null && target1 != null && target2 != null) {
+                                    Text("حد ضرر: $stopLoss", color = Color(0xFFF87171))
+                                    Text("هدف اول: $target1", color = Color(0xFF4ADE80))
+                                    Text("هدف دوم: $target2", color = Color(0xFF4ADE80))
 
-                                Text(
-                                    "هدف دوم: ${reference.takeProfit2}",
-                                    color = Color(0xFF4ADE80)
-                                )
+                                    val risk = abs(reference.entryPrice - stopLoss)
+                                    if (risk > 0.0) {
+                                        val ratio1 = abs(target1 - reference.entryPrice) / risk
+                                        val ratio2 = abs(target2 - reference.entryPrice) / risk
 
-                                val risk = abs(
-                                    reference.entryPrice - reference.stopLoss
-                                )
-
-                                if (risk > 0.0) {
-                                    val reward1 = abs(
-                                        reference.takeProfit1 - reference.entryPrice
-                                    )
-                                    val reward2 = abs(
-                                        reference.takeProfit2 - reference.entryPrice
-                                    )
-
-                                    val ratio1 = reward1 / risk
-                                    val ratio2 = reward2 / risk
-
-                                    Text(
-                                        "نسبت ریسک به بازده هدف اول: ۱ به ${
-                                            String.format(Locale.US, "%.2f", ratio1)
-                                        }",
-                                        color = Color(0xFF4ADE80),
-                                        fontWeight = FontWeight.Bold
-                                    )
-
-                                    Text(
-                                        "نسبت ریسک به بازده هدف دوم: ۱ به ${
-                                            String.format(Locale.US, "%.2f", ratio2)
-                                        }",
-                                        color = Color(0xFF4ADE80),
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                        Text(
+                                            "نسبت ریسک به بازده هدف اول: ۱ به ${
+                                                String.format(Locale.US, "%.2f", ratio1)
+                                            }",
+                                            color = Color(0xFF4ADE80),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "نسبت ریسک به بازده هدف دوم: ۱ به ${
+                                                String.format(Locale.US, "%.2f", ratio2)
+                                            }",
+                                            color = Color(0xFF4ADE80),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }

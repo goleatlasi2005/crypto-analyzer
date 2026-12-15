@@ -1,47 +1,71 @@
-
 package com.cryptoanalyzer
 
 import kotlin.math.abs
 
-enum class SignalType {
-    BUY,
-    SELL,
-    HOLD
-}
+enum class SignalType { BUY, SELL, HOLD }
 
 data class TradingSignal(
     val type: SignalType,
     val score: Int,
     val entryPrice: Double,
-    val stopLoss: Double,
-    val takeProfit1: Double,
-    val takeProfit2: Double,
+    val stopLoss: Double?,
+    val takeProfit1: Double?,
+    val takeProfit2: Double?,
     val reasons: List<String>
 )
 
 object SignalEngine {
+    /**
+     * Keeps completed, well-formed candles only. Exchange responses are expected
+     * to be chronological, but sorting and de-duplicating here makes indicator
+     * calculations deterministic when an upstream response is imperfect.
+     */
+    internal fun closedCandles(
+        candles: List<Candle>,
+        nowMillis: Long
+    ): List<Candle> =
+        candles.asSequence()
+            .filter { candle ->
+                candle.closeTime < nowMillis &&
+                    candle.closeTime >= candle.openTime &&
+                    candle.open.isFinite() &&
+                    candle.high.isFinite() &&
+                    candle.low.isFinite() &&
+                    candle.close.isFinite() &&
+                    candle.volume.isFinite() &&
+                    candle.volume >= 0.0 &&
+                    candle.high >= maxOf(candle.open, candle.close) &&
+                    candle.low <= minOf(candle.open, candle.close) &&
+                    candle.high >= candle.low
+            }
+            .toList()
+            .groupBy { it.openTime }
+            .values
+            .map { duplicates -> duplicates.last() }
+            .sortedBy { it.openTime }
 
-    fun analyze(candles: List<Candle>): TradingSignal? {
+    fun analyze(
+        candles: List<Candle>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): TradingSignal? {
+        val completedCandles = closedCandles(candles, nowMillis)
+        if (completedCandles.size < 60) return null
 
-        if (candles.size < 60) return null
-
-        val closes = candles.map { it.close }
-        val volumes = candles.map { it.volume }
-
+        val closes = completedCandles.map { it.close }
+        val volumes = completedCandles.map { it.volume }
         val rsi = TechnicalIndicators.rsi(closes)
         val ema20 = TechnicalIndicators.ema(closes, 20)
         val ema50 = TechnicalIndicators.ema(closes, 50)
         val macd = TechnicalIndicators.macd(closes)
-        val atr = TechnicalIndicators.atr(candles)
+        val atr = TechnicalIndicators.atr(completedCandles)
         val bands = TechnicalIndicators.bollingerBands(closes)
-        val stochastic = TechnicalIndicators.stochastic(candles)
-        val ichimoku = AdvancedIndicators.ichimoku(candles)
-        val fibonacci = AdvancedIndicators.fibonacci(candles)
+        val stochastic = TechnicalIndicators.stochastic(completedCandles)
+        val ichimoku = AdvancedIndicators.ichimoku(completedCandles)
+        val fibonacci = AdvancedIndicators.fibonacci(completedCandles)
 
-        val last = candles.lastIndex
+        val last = completedCandles.lastIndex
         val currentPrice = closes[last]
-        val currentCandle = candles[last]
-
+        val currentCandle = completedCandles[last]
         val currentRsi = rsi[last] ?: return null
         val shortEma = ema20[last] ?: return null
         val longEma = ema50[last] ?: return null
@@ -51,13 +75,11 @@ object SignalEngine {
         val currentStochastic = stochastic[last] ?: return null
         val previousStochastic = stochastic[last - 1]
         val currentIchimoku = ichimoku[last]
-
         if (currentAtr <= 0.0) return null
 
         var score = 0
         val reasons = mutableListOf<String>()
 
-        // RSI: maximum 10 points
         when {
             currentRsi in 50.0..70.0 -> {
                 score += 10
@@ -69,7 +91,6 @@ object SignalEngine {
             }
         }
 
-        // EMA trend: maximum 12 points
         if (shortEma > longEma) {
             score += 12
             reasons.add("روند EMA20 بالاتر از EMA50 است")
@@ -78,7 +99,6 @@ object SignalEngine {
             reasons.add("روند EMA20 پایین‌تر از EMA50 است")
         }
 
-        // Price versus EMA20: maximum 8 points
         if (currentPrice > shortEma) {
             score += 8
             reasons.add("قیمت بالاتر از EMA20 قرار دارد")
@@ -87,7 +107,6 @@ object SignalEngine {
             reasons.add("قیمت پایین‌تر از EMA20 قرار دارد")
         }
 
-        // MACD: maximum 12 points
         if (currentMacd.macd > currentMacd.signal) {
             score += 12
             reasons.add("MACD سیگنال صعودی دارد")
@@ -96,7 +115,6 @@ object SignalEngine {
             reasons.add("MACD سیگنال نزولی دارد")
         }
 
-        // MACD histogram: maximum 6 points
         if (currentMacd.histogram > 0) {
             score += 6
             reasons.add("هیستوگرام MACD مثبت است")
@@ -105,7 +123,6 @@ object SignalEngine {
             reasons.add("هیستوگرام MACD منفی است")
         }
 
-        // Ichimoku: maximum 14 points
         val tenkan = currentIchimoku.tenkan
         val kijun = currentIchimoku.kijun
         val senkouA = currentIchimoku.senkouA
@@ -124,7 +141,6 @@ object SignalEngine {
         if (senkouA != null && senkouB != null) {
             val cloudTop = maxOf(senkouA, senkouB)
             val cloudBottom = minOf(senkouA, senkouB)
-
             when {
                 currentPrice > cloudTop -> {
                     score += 7
@@ -137,7 +153,6 @@ object SignalEngine {
             }
         }
 
-        // Bollinger Bands: maximum 8 points
         when {
             currentPrice > currentBands.upper -> {
                 score += 8
@@ -157,37 +172,25 @@ object SignalEngine {
             }
         }
 
-        // Stochastic: maximum 8 points
         if (previousStochastic != null) {
             when {
-                previousStochastic < 20.0 &&
-                    currentStochastic >= 20.0 -> {
+                previousStochastic < 20.0 && currentStochastic >= 20.0 -> {
                     score += 8
                     reasons.add("استوکاستیک از ناحیه اشباع فروش خارج شده است")
                 }
-
-                previousStochastic > 80.0 &&
-                    currentStochastic <= 80.0 -> {
+                previousStochastic > 80.0 && currentStochastic <= 80.0 -> {
                     score -= 8
                     reasons.add("استوکاستیک از ناحیه اشباع خرید خارج شده است")
                 }
             }
         }
 
-        // Fibonacci: maximum 6 points
         if (fibonacci != null) {
             val nearestLevel = fibonacci.levels.values.minByOrNull {
                 abs(currentPrice - it)
             }
-
-            val tolerance = maxOf(
-                currentAtr * 0.35,
-                currentPrice * 0.0025
-            )
-
-            if (nearestLevel != null &&
-                abs(currentPrice - nearestLevel) <= tolerance
-            ) {
+            val tolerance = maxOf(currentAtr * 0.35, currentPrice * 0.0025)
+            if (nearestLevel != null && abs(currentPrice - nearestLevel) <= tolerance) {
                 if (currentPrice > nearestLevel) {
                     score += 6
                     reasons.add("قیمت نزدیک سطح حمایتی فیبوناچی است")
@@ -198,15 +201,10 @@ object SignalEngine {
             }
         }
 
-        // Volume confirmation: maximum 6 points
         val previousVolumes = volumes.dropLast(1).takeLast(20)
-
         if (previousVolumes.size == 20) {
             val averageVolume = previousVolumes.average()
-
-            if (averageVolume > 0.0 &&
-                currentCandle.volume > averageVolume * 1.2
-            ) {
+            if (averageVolume > 0.0 && currentCandle.volume > averageVolume * 1.2) {
                 if (currentCandle.close > currentCandle.open) {
                     score += 6
                     reasons.add("حجم بالاتر از میانگین و کندل صعودی است")
@@ -218,7 +216,6 @@ object SignalEngine {
         }
 
         score = score.coerceIn(-90, 90)
-
         val type = when {
             score >= 40 -> SignalType.BUY
             score <= -40 -> SignalType.SELL
@@ -228,29 +225,19 @@ object SignalEngine {
         val stopLoss = when (type) {
             SignalType.BUY -> currentPrice - currentAtr * 1.5
             SignalType.SELL -> currentPrice + currentAtr * 1.5
-            SignalType.HOLD -> currentPrice - currentAtr * 1.5
+            SignalType.HOLD -> null
         }
-
         val takeProfit1 = when (type) {
             SignalType.BUY -> currentPrice + currentAtr * 2.0
             SignalType.SELL -> currentPrice - currentAtr * 2.0
-            SignalType.HOLD -> currentPrice + currentAtr * 2.0
+            SignalType.HOLD -> null
         }
-
         val takeProfit2 = when (type) {
             SignalType.BUY -> currentPrice + currentAtr * 3.0
             SignalType.SELL -> currentPrice - currentAtr * 3.0
-            SignalType.HOLD -> currentPrice + currentAtr * 3.0
+            SignalType.HOLD -> null
         }
 
-        return TradingSignal(
-            type = type,
-            score = score,
-            entryPrice = currentPrice,
-            stopLoss = stopLoss,
-            takeProfit1 = takeProfit1,
-            takeProfit2 = takeProfit2,
-            reasons = reasons
-        )
+        return TradingSignal(type, score, currentPrice, stopLoss, takeProfit1, takeProfit2, reasons)
     }
 }
