@@ -12,8 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -26,13 +28,16 @@ private val analysisPurple = Color(0xFFB68CFF)
 fun AnalysisScreen(symbol: String) {
 
     val scope = rememberCoroutineScope()
-    val candleRepository = remember { CandleRepository() }
+    val multiRepository = remember { MultiTimeframeAnalysisRepository() }
 
     var timeframe by remember { mutableStateOf("1h") }
     var supportTimeframe by remember { mutableStateOf("5m") }
 
     var chartExpanded by remember { mutableStateOf(false) }
     var supportExpanded by remember { mutableStateOf(false) }
+    var multiAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
+    var binanceAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
+    var nobitexAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
 
     var chartResults by remember {
         mutableStateOf<List<Pair<String, List<Candle>>>>(emptyList())
@@ -50,96 +55,85 @@ fun AnalysisScreen(symbol: String) {
     var supportLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    fun loadAnalysis() {
+    fun loadAnalysis(forceRefresh: Boolean = false) {
         scope.launch {
             loading = true
             errorMessage = null
-
             try {
-                val chartData = coroutineScope {
-                    val binance = async {
-                        runCatching {
-                            candleRepository.getBinanceCandles(
-                                symbol, timeframe, 100
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    val nobitex = async {
-                        runCatching {
-                            candleRepository.getNobitexCandles(
-                                symbol, timeframe, 100
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    listOfNotNull(
-                        binance.await()?.let { "Binance" to it },
-                        nobitex.await()?.let { "Nobitex" to it }
-                    )
-                }
-
-                chartResults = chartData
-
-                if (chartData.isEmpty()) {
-                    errorMessage = "اطلاعات نمودار از صرافی‌ها دریافت نشد."
-                }
-
-                multiResults =
-                    MultiTimeframeAnalysisRepository().analyze(symbol)
-
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "خطا در دریافت اطلاعات بازار"
+                multiResults = multiRepository.analyze(symbol, forceRefresh)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
             } finally {
                 loading = false
             }
         }
     }
 
-    fun loadSupportResistance() {
+    fun refreshTimeframe(targetTimeframe: String) {
         scope.launch {
-            supportLoading = true
-            supportResults = emptyList()
-
+            loading = true
+            supportLoading = targetTimeframe == supportTimeframe
             try {
-                supportResults = coroutineScope {
-                    val binance = async {
-                        runCatching {
-                            candleRepository.getBinanceCandles(
-                                symbol, supportTimeframe, 200
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    val nobitex = async {
-                        runCatching {
-                            candleRepository.getNobitexCandles(
-                                symbol, supportTimeframe, 200
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    listOfNotNull(
-                        binance.await()?.let {
-                            "Binance" to SupportResistanceEngine.analyze(it)
-                        },
-                        nobitex.await()?.let {
-                            "Nobitex" to SupportResistanceEngine.analyze(it)
-                        }
-                    )
-                }
+                val updated = multiRepository.analyzeTimeframe(
+                    symbol = symbol,
+                    timeframe = targetTimeframe,
+                    forceRefresh = true
+                )
+                multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                errorMessage = error.message ?: "خطا در به‌روزرسانی $targetTimeframe"
             } finally {
+                loading = false
                 supportLoading = false
             }
         }
     }
 
-    LaunchedEffect(symbol, timeframe) {
+    LaunchedEffect(symbol) {
         loadAnalysis()
+        coroutineScope {
+            MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { frame ->
+                launch {
+                    while (isActive) {
+                        delay(nextTimeframeRefreshDelayMillis(frame, System.currentTimeMillis()))
+                        try {
+                            val updated = multiRepository.analyzeTimeframe(
+                                symbol = symbol,
+                                timeframe = frame,
+                                forceRefresh = true
+                            )
+                            multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            errorMessage = error.message ?: "خطا در به‌روزرسانی $frame"
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    LaunchedEffect(symbol, supportTimeframe) {
-        loadSupportResistance()
+    LaunchedEffect(multiResults, timeframe, supportTimeframe) {
+        chartResults = multiResults.mapNotNull { result ->
+            result.timeframeSignals
+                .firstOrNull { it.timeframe == timeframe }
+                ?.candles
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { result.exchange to it }
+        }
+
+        supportResults = multiResults.mapNotNull { result ->
+            result.timeframeSignals
+                .firstOrNull { it.timeframe == supportTimeframe }
+                ?.candles
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { candles ->
+                    result.exchange to SupportResistanceEngine.analyze(candles)
+                }
+        }
     }
 
     MaterialTheme {
@@ -161,10 +155,7 @@ fun AnalysisScreen(symbol: String) {
                     )
 
                     Button(
-                        onClick = {
-                            loadAnalysis()
-                            loadSupportResistance()
-                        },
+                        onClick = { loadAnalysis(forceRefresh = true) },
                         enabled = !loading && !supportLoading,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -251,7 +242,7 @@ fun AnalysisScreen(symbol: String) {
                                 }
 
                                 Button(
-                                    onClick = { loadAnalysis() },
+                                    onClick = { refreshTimeframe(timeframe) },
                                     enabled = !loading,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFF8652D8)
@@ -291,7 +282,7 @@ fun AnalysisScreen(symbol: String) {
                                                 color = Color.LightGray
                                             )
 
-                                            CandlestickChart(candles = chart.second)
+                                            CandlestickChart(candles = chart.second.takeLast(100))
 
                                             chart.second.lastOrNull()?.let { last ->
                                                 Text(
@@ -374,7 +365,7 @@ fun AnalysisScreen(symbol: String) {
                                 }
 
                                 Button(
-                                    onClick = { loadSupportResistance() },
+                                    onClick = { refreshTimeframe(supportTimeframe) },
                                     enabled = !supportLoading,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFF8652D8)
@@ -463,70 +454,112 @@ fun AnalysisScreen(symbol: String) {
                 }
 
                 item {
-                    Text(
-                        "تحلیل ترکیبی چندتایم‌فریمی",
-                        color = Color.White,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                items(multiResults) { result ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = analysisCard)
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(result.exchange, color = analysisPurple, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            TextButton(
+                                onClick = { multiAnalysisExpanded = !multiAnalysisExpanded },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text(
+                                            "تحلیل ترکیبی و چندتایم‌فریمی",
+                                            color = Color.White,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "برآیند کوتاه‌مدت و میان‌مدت هر منبع",
+                                            color = Color.LightGray,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    Text(
+                                        if (multiAnalysisExpanded) "▲" else "▼",
+                                        color = analysisPurple,
+                                        fontSize = 18.sp
+                                    )
+                                }
+                            }
 
-                            listOf(
-                                "تحلیل کوتاه‌مدت" to result.shortTerm,
-                                "تحلیل میان‌مدت" to result.mediumTerm
-                            ).forEach { (periodTitle, period) ->
-                                val signalColor = when (period.finalType) {
-                                    SignalType.BUY -> Color(0xFF4ADE80)
-                                    SignalType.SELL -> Color(0xFFF87171)
-                                    SignalType.HOLD -> Color(0xFFFBBF24)
-                                }
-                                val signalText = when (period.finalType) {
-                                    SignalType.BUY -> "خرید"
-                                    SignalType.SELL -> "فروش"
-                                    SignalType.HOLD -> "نگهداری"
-                                }
+                            if (multiAnalysisExpanded) {
+                                val binanceResult = multiResults.firstOrNull { it.exchange == "Binance" }
+                                val nobitexResult = multiResults.firstOrNull { it.exchange == "Nobitex" }
+
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))
                                 ) {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        Text(periodTitle, color = analysisPurple, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        Text("تایم‌فریم‌های مبنا: ${period.timeframes.joinToString(" • ")}", color = Color.LightGray, fontSize = 12.sp)
-                                        Text("برآیند: $signalText", color = signalColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                        Text("امتیاز ترکیبی: ${period.averageScore} از ۱۰۰", color = Color.White)
-                                        Text("توافق تایم‌فریم‌ها: ${period.agreementPercent}٪", color = Color.White)
-
-                                        val reference = period.referenceSignal
-                                        if (reference != null) {
-                                            Divider(color = Color.DarkGray)
-                                            Text("قیمت مرجع: ${reference.entryPrice}", color = Color.White)
-                                            val stopLoss = reference.stopLoss
-                                            val target1 = reference.takeProfit1
-                                            val target2 = reference.takeProfit2
-                                            if (stopLoss != null && target1 != null && target2 != null) {
-                                                Text("حد ضرر: $stopLoss", color = Color(0xFFF87171))
-                                                Text("هدف اول: $target1", color = Color(0xFF4ADE80))
-                                                Text("هدف دوم: $target2", color = Color(0xFF4ADE80))
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TextButton(
+                                            onClick = { binanceAnalysisExpanded = !binanceAnalysisExpanded },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text("Binance", color = analysisPurple, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                Text(if (binanceAnalysisExpanded) "▲" else "▼", color = analysisPurple)
                                             }
-                                        } else {
-                                            Text("برای این بازه برآیند جهت‌دار یا داده کافی وجود ندارد.", color = Color.LightGray, fontSize = 12.sp)
+                                        }
+                                        if (binanceAnalysisExpanded) {
+                                            if (loading && binanceResult == null) {
+                                                CircularProgressIndicator(color = analysisPurple)
+                                            } else if (binanceResult == null) {
+                                                Text("داده تحلیلی Binance در دسترس نیست.", color = Color.LightGray)
+                                            } else {
+                                                ExchangeMultiTimeframeSummary(binanceResult)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TextButton(
+                                            onClick = { nobitexAnalysisExpanded = !nobitexAnalysisExpanded },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text("Nobitex", color = analysisPurple, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                Text(if (nobitexAnalysisExpanded) "▲" else "▼", color = analysisPurple)
+                                            }
+                                        }
+                                        if (nobitexAnalysisExpanded) {
+                                            if (loading && nobitexResult == null) {
+                                                CircularProgressIndicator(color = analysisPurple)
+                                            } else if (nobitexResult == null) {
+                                                Text("داده تحلیلی Nobitex در دسترس نیست.", color = Color.LightGray)
+                                            } else {
+                                                ExchangeMultiTimeframeSummary(nobitexResult)
+                                            }
                                         }
                                     }
                                 }
                             }
-                            Divider(color = Color.DarkGray)
-                            TimeframeSignalTabs(result)
                         }
                     }
                 }
@@ -540,5 +573,75 @@ fun AnalysisScreen(symbol: String) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExchangeMultiTimeframeSummary(result: ExchangeMultiTimeframeAnalysis) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf(
+            "تحلیل کوتاه‌مدت" to result.shortTerm,
+            "تحلیل میان‌مدت" to result.mediumTerm
+        ).forEach { (periodTitle, period) ->
+            val signalColor = when (period.finalType) {
+                SignalType.BUY -> Color(0xFF4ADE80)
+                SignalType.SELL -> Color(0xFFF87171)
+                SignalType.HOLD -> Color(0xFFFBBF24)
+            }
+            val signalText = when (period.finalType) {
+                SignalType.BUY -> "خرید"
+                SignalType.SELL -> "فروش"
+                SignalType.HOLD -> "نگهداری"
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF29213D))
+            ) {
+                Column(
+                    Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(periodTitle, color = analysisPurple, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("تایم‌فریم‌های مبنا: ${period.timeframes.joinToString(" • ")}", color = Color.LightGray, fontSize = 12.sp)
+                    Text("برآیند: $signalText", color = signalColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("امتیاز ترکیبی: ${period.averageScore} از ۱۰۰", color = Color.White)
+                    Text("توافق تایم‌فریم‌ها: ${period.agreementPercent}٪", color = Color.White)
+
+                    val reference = period.referenceSignal
+                    if (reference != null) {
+                        Divider(color = Color.DarkGray)
+                        Text("قیمت مرجع: ${reference.entryPrice}", color = Color.White)
+                        val stopLoss = reference.stopLoss
+                        val target1 = reference.takeProfit1
+                        val target2 = reference.takeProfit2
+                        if (stopLoss != null && target1 != null && target2 != null) {
+                            Text("حد ضرر: $stopLoss", color = Color(0xFFF87171))
+                            Text("هدف اول: $target1", color = Color(0xFF4ADE80))
+                            Text("هدف دوم: $target2", color = Color(0xFF4ADE80))
+                        }
+                    } else {
+                        Text("برای این بازه برآیند جهت‌دار یا داده کافی وجود ندارد.", color = Color.LightGray, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        val failedFrames = result.timeframeSignals.filter { it.error != null }
+        if (failedFrames.isNotEmpty()) {
+            Divider(color = Color.DarkGray)
+            Text(
+                "وضعیت دریافت داده",
+                color = analysisPurple,
+                fontWeight = FontWeight.Bold
+            )
+            failedFrames.forEach { frame ->
+                Text(
+                    "${frame.timeframe}: ${frame.error}",
+                    color = Color(0xFFFBBF24),
+                    fontSize = 12.sp
+                )
+            }
+        }
+        Divider(color = Color.DarkGray)
+        TimeframeSignalTabs(result)
     }
 }

@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.coroutines.CompletableDeferred
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 
 private val candleHttpClient = OkHttpClient()
@@ -20,7 +22,61 @@ internal fun nobitexResolution(interval: String): Int = when (interval) {
 
 class CandleRepository {
 
+    private data class CachedRequest(
+        @Volatile var completedAt: Long? = null,
+        val result: CompletableDeferred<CandleSeries>
+    )
+
+    private suspend fun cached(
+        key: String,
+        forceRefresh: Boolean = false,
+        fetch: suspend () -> CandleSeries
+    ): CandleSeries {
+        if (forceRefresh) {
+            while (true) {
+                val existing = requestCache[key] ?: break
+                if (existing.completedAt == null) return existing.result.await()
+                if (requestCache.remove(key, existing)) break
+            }
+        }
+        while (true) {
+            val now = System.currentTimeMillis()
+            val existing = requestCache[key]
+            if (existing != null) {
+                val completedAt = existing.completedAt
+                if (completedAt == null || now - completedAt < CACHE_TTL_MS) {
+                    return existing.result.await()
+                }
+                requestCache.remove(key, existing)
+                continue
+            }
+
+            val pending = CachedRequest(result = CompletableDeferred())
+            if (requestCache.putIfAbsent(key, pending) == null) {
+                try {
+                    val value = fetch()
+                    pending.completedAt = System.currentTimeMillis()
+                    pending.result.complete(value)
+                    return value
+                } catch (error: Throwable) {
+                    pending.result.completeExceptionally(error)
+                    requestCache.remove(key, pending)
+                    throw error
+                }
+            }
+        }
+    }
+
     suspend fun getBinanceCandles(
+        symbol: String,
+        interval: String,
+        limit: Int = 200,
+        forceRefresh: Boolean = false
+    ): CandleSeries = cached("binance:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
+        fetchBinanceCandles(symbol, interval, limit)
+    }
+
+    private suspend fun fetchBinanceCandles(
         symbol: String,
         interval: String,
         limit: Int = 200
@@ -69,7 +125,16 @@ class CandleRepository {
     suspend fun getNobitexCandles(
         symbol: String,
         interval: String,
-        limit: Int = 200
+        limit: Int = 200,
+        forceRefresh: Boolean = false
+    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
+        fetchNobitexCandles(symbol, interval, limit)
+    }
+
+    private suspend fun fetchNobitexCandles(
+        symbol: String,
+        interval: String,
+        limit: Int
     ): CandleSeries = withContext(Dispatchers.IO) {
 
         val resolution = nobitexResolution(interval)
@@ -127,6 +192,10 @@ class CandleRepository {
                 candles = candles
             )
         }
+    }
+    companion object {
+        private const val CACHE_TTL_MS = 15_000L
+        private val requestCache = ConcurrentHashMap<String, CachedRequest>()
     }
 }
 

@@ -59,4 +59,61 @@ class TimeframeRestorationTest {
         val result = runCatching { nobitexResolution("1w") }
         assertEquals(true, result.isFailure)
     }
+    @Test
+    fun timeframeRefreshWaitsUntilFiveSecondsAfterNextCandleBoundary() {
+        assertEquals(305_000L, nextTimeframeRefreshDelayMillis("5m", 0L))
+        assertEquals(905_000L, nextTimeframeRefreshDelayMillis("15m", 0L))
+        assertEquals(904_000L, nextTimeframeRefreshDelayMillis("15m", 901_000L))
+        assertEquals(3_605_000L, nextTimeframeRefreshDelayMillis("1h", 0L))
+    }
+
+    @Test
+    fun mergingOneTimeframeKeepsOtherDedicatedSignals() {
+        fun signal(type: SignalType, score: Int) = TradingSignal(
+            type = type,
+            score = score,
+            entryPrice = 100.0,
+            stopLoss = null,
+            takeProfit1 = null,
+            takeProfit2 = null,
+            reasons = emptyList()
+        )
+
+        val repository = MultiTimeframeAnalysisRepository()
+        val previousFiveMinute = signal(SignalType.BUY, 60)
+        val refreshedFiveMinute = signal(SignalType.SELL, -60)
+        val existingFrames = MultiTimeframeAnalysisRepository.supportedTimeframes.map { frame ->
+            TimeframeSignal(
+                timeframe = frame,
+                signal = if (frame == "5m") previousFiveMinute else null,
+                lastCandleTime = if (frame == "5m") 1000L else null
+            )
+        }
+        val incomingFrames = listOf(
+            TimeframeSignal("5m", refreshedFiveMinute, lastCandleTime = 2000L)
+        )
+        val current = listOf(
+            ExchangeMultiTimeframeAnalysis(
+                "Binance", "BTC",
+                existingFrames,
+                repository.aggregateGroup(existingFrames, MultiTimeframeAnalysisRepository.shortTermTimeframes),
+                repository.aggregateGroup(existingFrames, MultiTimeframeAnalysisRepository.mediumTermTimeframes)
+            )
+        )
+        val incoming = listOf(
+            ExchangeMultiTimeframeAnalysis(
+                "Binance", "BTC",
+                incomingFrames,
+                repository.aggregateGroup(incomingFrames, MultiTimeframeAnalysisRepository.shortTermTimeframes),
+                repository.aggregateGroup(incomingFrames, MultiTimeframeAnalysisRepository.mediumTermTimeframes)
+            )
+        )
+
+        val merged = repository.mergeTimeframeResults(current, incoming).single()
+        assertEquals(refreshedFiveMinute, merged.timeframeSignals.first { it.timeframe == "5m" }.signal)
+        assertEquals(2000L, merged.timeframeSignals.first { it.timeframe == "5m" }.lastCandleTime)
+        assertEquals(previousFiveMinute, current.single().timeframeSignals.first { it.timeframe == "5m" }.signal)
+        assertEquals(SignalType.SELL, merged.shortTerm.finalType)
+    }
+
 }
