@@ -23,7 +23,7 @@ internal fun nobitexResolution(interval: String): Int = when (interval) {
 class CandleRepository {
 
     private data class CachedRequest(
-        val createdAt: Long,
+        @Volatile var completedAt: Long? = null,
         val result: CompletableDeferred<CandleSeries>
     )
 
@@ -35,17 +35,19 @@ class CandleRepository {
             val now = System.currentTimeMillis()
             val existing = requestCache[key]
             if (existing != null) {
-                if (now - existing.createdAt < CACHE_TTL_MS) {
+                val completedAt = existing.completedAt
+                if (completedAt == null || now - completedAt < CACHE_TTL_MS) {
                     return existing.result.await()
                 }
                 requestCache.remove(key, existing)
                 continue
             }
 
-            val pending = CachedRequest(now, CompletableDeferred())
+            val pending = CachedRequest(result = CompletableDeferred())
             if (requestCache.putIfAbsent(key, pending) == null) {
                 try {
                     val value = fetch()
+                    pending.completedAt = System.currentTimeMillis()
                     pending.result.complete(value)
                     return value
                 } catch (error: Throwable) {
