@@ -13,7 +13,7 @@ class HistoricalImportCheckpointTest {
         assertTrue(root.delete())
         assertTrue(root.mkdirs())
         try {
-            val first = HistoricalImportCheckpoint.loadOrCreate(root, 1_000_000L)
+            val first = HistoricalImportCheckpoint.loadOrCreate(root, 1_800_000_000_000L)
             val request = HistoricalCandleRequest(
                 exchange = HistoricalExchange.BINANCE,
                 symbol = "BTC",
@@ -24,7 +24,7 @@ class HistoricalImportCheckpointTest {
             assertFalse(first.isCompleted(request))
             first.markCompleted(request)
 
-            val restored = HistoricalImportCheckpoint.loadOrCreate(root, 9_000_000L)
+            val restored = HistoricalImportCheckpoint.loadOrCreate(root, 1_900_000_000_000L)
             assertEquals(first.range, restored.range)
             assertTrue(restored.isCompleted(request))
         } finally {
