@@ -36,7 +36,7 @@ class MultiTimeframeAnalysisRepository(
         "1h" to 1.0, "4h" to 1.5, "1d" to 2.0
     )
 
-    private fun aggregateGroup(
+    internal fun aggregateGroup(
         frames: List<TimeframeSignal>,
         groupTimeframes: List<String>
     ): TimeframeGroupAnalysis {
