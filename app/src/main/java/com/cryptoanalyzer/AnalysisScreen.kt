@@ -396,6 +396,10 @@ fun AnalysisScreen(symbol: String) {
 
                                 val binanceSupport = supportResults.firstOrNull { it.first == "Binance" }
                                 val nobitexSupport = supportResults.firstOrNull { it.first == "Nobitex" }
+                                val binanceSupportError = multiResults.firstOrNull { it.exchange == "Binance" }
+                                    ?.timeframeSignals?.firstOrNull { it.timeframe == supportTimeframe }?.error
+                                val nobitexSupportError = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                    ?.timeframeSignals?.firstOrNull { it.timeframe == supportTimeframe }?.error
                                 if (binanceSupport != null) {
                                     SupportResistanceSourceDrawer(binanceSupport, supportTimeframe, supportBinanceExpanded) {
                                         supportBinanceExpanded = !supportBinanceExpanded
@@ -403,7 +407,7 @@ fun AnalysisScreen(symbol: String) {
                                 } else {
                                     SourceStatusDrawer("Binance", supportBinanceExpanded, {
                                         supportBinanceExpanded = !supportBinanceExpanded
-                                    }, "هنوز داده حمایت و مقاومت Binance برای $supportTimeframe دریافت نشده است.")
+                                    }, binanceSupportError ?: "هنوز داده حمایت و مقاومت Binance برای $supportTimeframe دریافت نشده است.")
                                 }
                                 if (nobitexSupport != null) {
                                     SupportResistanceSourceDrawer(nobitexSupport, supportTimeframe, supportNobitexExpanded) {
@@ -412,7 +416,7 @@ fun AnalysisScreen(symbol: String) {
                                 } else {
                                     SourceStatusDrawer("Nobitex", supportNobitexExpanded, {
                                         supportNobitexExpanded = !supportNobitexExpanded
-                                    }, "هنوز داده حمایت و مقاومت Nobitex برای $supportTimeframe دریافت نشده است.")
+                                    }, nobitexSupportError ?: "هنوز داده حمایت و مقاومت Nobitex برای $supportTimeframe دریافت نشده است.")
                                 }
 
                                 Text(
