@@ -4,7 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 
-data class TimeframeSignal(val timeframe: String, val signal: TradingSignal?)
+data class TimeframeSignal(val timeframe: String, val signal: TradingSignal?, val error: String? = null)
 
 data class TimeframeGroupAnalysis(
     val timeframes: List<String>,
@@ -85,7 +85,7 @@ class MultiTimeframeAnalysisRepository(
 
         exchanges.map { exchange ->
             val frameSignals = results.map { (timeframe, list) ->
-                TimeframeSignal(timeframe, list.firstOrNull { it.exchange == exchange }?.signal)
+                TimeframeSignal(\n                    timeframe,\n                    list.firstOrNull { it.exchange == exchange }?.signal,\n                    list.firstOrNull { it.exchange == exchange }?.error\n                )
             }
             ExchangeMultiTimeframeAnalysis(
                 exchange = exchange,
