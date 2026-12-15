@@ -38,12 +38,34 @@ class HistoricalHistoryImporter(
         nowMillis: Long = System.currentTimeMillis(),
         onProgress: (HistoricalBatchProgress) -> Unit = {}
     ): HistoricalBatchResult {
-        val range = HistoricalDateRange.lastSixCalendarMonths(nowMillis)
+        val checkpoint = HistoricalImportCheckpoint.loadOrCreate(directory, nowMillis)
+        val range = checkpoint.range
         val requests = buildRequests(range)
         val store = HistoricalDatasetStore(directory)
         val results = mutableListOf<HistoricalSeriesImportResult>()
 
         requests.forEachIndexed { index, request ->
+            val existingFile = store.fileFor(request)
+            if (checkpoint.isCompleted(request) && existingFile.isFile && existingFile.length() > 80L) {
+                val candleCount = withContext(Dispatchers.IO) {
+                    existingFile.useLines { lines -> (lines.count() - 1).coerceAtLeast(0) }
+                }
+                if (candleCount > 0) {
+                    results += HistoricalSeriesImportResult(
+                        request = request,
+                        candleCount = candleCount,
+                        quality = null,
+                        savedFilePath = existingFile.absolutePath,
+                        error = null
+                    )
+                    withContext(Dispatchers.Main.immediate) {
+                        onProgress(
+                            HistoricalBatchProgress(index + 1, requests.size, request, null)
+                        )
+                    }
+                    return@forEachIndexed
+                }
+            }
             try {
                 val dataset = repository.fetch(request) { page ->
                     withContext(Dispatchers.Main.immediate) {
@@ -61,6 +83,7 @@ class HistoricalHistoryImporter(
                     error("هیچ کندل معتبر و بسته‌شده‌ای برای این مجموعه دریافت نشد.")
                 }
                 val file = withContext(Dispatchers.IO) { store.save(dataset) }
+                checkpoint.markCompleted(request)
                 results += HistoricalSeriesImportResult(
                     request = request,
                     candleCount = dataset.candles.size,
