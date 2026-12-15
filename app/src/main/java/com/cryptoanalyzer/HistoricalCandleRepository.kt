@@ -333,17 +333,20 @@ class HistoricalCandleRepository(
 
 /** Writes a complete dataset atomically, without mixing exchanges or timeframes. */
 class HistoricalDatasetStore(private val directory: File) {
-    fun save(dataset: HistoricalCandleDataset): File {
-        if (!directory.exists() && !directory.mkdirs()) {
-            error("پوشه ذخیره تاریخچه ساخته نشد.")
-        }
-        val request = dataset.request
+    fun fileFor(request: HistoricalCandleRequest): File {
         val symbol = request.symbol.uppercase().replace("/", "")
             .replace(Regex("[^A-Z0-9_-]"), "")
         val name = request.exchange.name.lowercase() + "_" + symbol + "_" +
             request.timeframe + ".csv"
-        val target = File(directory, name)
-        val temporary = File(directory, "$name.tmp")
+        return File(directory, name)
+    }
+
+    fun save(dataset: HistoricalCandleDataset): File {
+        if (!directory.exists() && !directory.mkdirs()) {
+            error("پوشه ذخیره تاریخچه ساخته نشد.")
+        }
+        val target = fileFor(dataset.request)
+        val temporary = File(directory, "${target.name}.tmp")
         temporary.bufferedWriter().use { writer ->
             writer.appendLine("open_time_utc_ms,close_time_utc_ms,open,high,low,close,volume")
             dataset.candles.forEach { candle ->
