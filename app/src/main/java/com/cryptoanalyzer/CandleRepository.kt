@@ -10,13 +10,13 @@ import org.json.JSONArray
 
 private val candleHttpClient = OkHttpClient()
 
-internal fun nobitexResolution(interval: String): Int = when (interval) {
-    "5m" -> 5
-    "15m" -> 15
-    "30m" -> 30
-    "1h" -> 60
-    "4h" -> 240
-    "1d" -> 1440
+internal fun nobitexResolution(interval: String): String = when (interval) {
+    "5m" -> "5"
+    "15m" -> "15"
+    "30m" -> "30"
+    "1h" -> "60"
+    "4h" -> "240"
+    "1d" -> "D"
     else -> error("تایم‌فریم پشتیبانی نمی‌شود")
 }
 
@@ -138,9 +138,18 @@ class CandleRepository {
     ): CandleSeries = withContext(Dispatchers.IO) {
 
         val resolution = nobitexResolution(interval)
+        val resolutionMinutes = when (interval) {
+            "5m" -> 5L
+            "15m" -> 15L
+            "30m" -> 30L
+            "1h" -> 60L
+            "4h" -> 240L
+            "1d" -> 1_440L
+            else -> error("تایم‌فریم پشتیبانی نمی‌شود")
+        }
 
         val end = System.currentTimeMillis() / 1000
-        val start = end - resolution * 60L * limit
+        val start = end - resolutionMinutes * 60L * limit
 
         val request = Request.Builder()
             .url(
@@ -182,7 +191,7 @@ class CandleRepository {
                     low = lows.getDouble(index),
                     close = closes.getDouble(index),
                     volume = volumes.getDouble(index),
-                    closeTime = openTime + resolution * 60_000L - 1
+                    closeTime = openTime + resolutionMinutes * 60_000L - 1
                 )
             }
 
