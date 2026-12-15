@@ -12,8 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -26,7 +28,7 @@ private val analysisPurple = Color(0xFFB68CFF)
 fun AnalysisScreen(symbol: String) {
 
     val scope = rememberCoroutineScope()
-    val candleRepository = remember { CandleRepository() }
+    val multiRepository = remember { MultiTimeframeAnalysisRepository() }
 
     var timeframe by remember { mutableStateOf("1h") }
     var supportTimeframe by remember { mutableStateOf("5m") }
@@ -53,96 +55,85 @@ fun AnalysisScreen(symbol: String) {
     var supportLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    fun loadAnalysis() {
+    fun loadAnalysis(forceRefresh: Boolean = false) {
         scope.launch {
             loading = true
             errorMessage = null
-
             try {
-                val chartData = coroutineScope {
-                    val binance = async {
-                        runCatching {
-                            candleRepository.getBinanceCandles(
-                                symbol, timeframe, 200
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    val nobitex = async {
-                        runCatching {
-                            candleRepository.getNobitexCandles(
-                                symbol, timeframe, 100
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    listOfNotNull(
-                        binance.await()?.let { "Binance" to it },
-                        nobitex.await()?.let { "Nobitex" to it }
-                    )
-                }
-
-                chartResults = chartData
-
-                if (chartData.isEmpty()) {
-                    errorMessage = "اطلاعات نمودار از صرافی‌ها دریافت نشد."
-                }
-
-                multiResults =
-                    MultiTimeframeAnalysisRepository().analyze(symbol)
-
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "خطا در دریافت اطلاعات بازار"
+                multiResults = multiRepository.analyze(symbol, forceRefresh)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
             } finally {
                 loading = false
             }
         }
     }
 
-    fun loadSupportResistance() {
+    fun refreshTimeframe(targetTimeframe: String) {
         scope.launch {
-            supportLoading = true
-            supportResults = emptyList()
-
+            loading = true
+            supportLoading = targetTimeframe == supportTimeframe
             try {
-                supportResults = coroutineScope {
-                    val binance = async {
-                        runCatching {
-                            candleRepository.getBinanceCandles(
-                                symbol, supportTimeframe, 200
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    val nobitex = async {
-                        runCatching {
-                            candleRepository.getNobitexCandles(
-                                symbol, supportTimeframe, 200
-                            ).candles
-                        }.getOrNull()
-                    }
-
-                    listOfNotNull(
-                        binance.await()?.let {
-                            "Binance" to SupportResistanceEngine.analyze(it)
-                        },
-                        nobitex.await()?.let {
-                            "Nobitex" to SupportResistanceEngine.analyze(it)
-                        }
-                    )
-                }
+                val updated = multiRepository.analyzeTimeframe(
+                    symbol = symbol,
+                    timeframe = targetTimeframe,
+                    forceRefresh = true
+                )
+                multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                errorMessage = error.message ?: "خطا در به‌روزرسانی $targetTimeframe"
             } finally {
+                loading = false
                 supportLoading = false
             }
         }
     }
 
-    LaunchedEffect(symbol, timeframe) {
+    LaunchedEffect(symbol) {
         loadAnalysis()
+        coroutineScope {
+            MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { frame ->
+                launch {
+                    while (isActive) {
+                        delay(nextTimeframeRefreshDelayMillis(frame, System.currentTimeMillis()))
+                        try {
+                            val updated = multiRepository.analyzeTimeframe(
+                                symbol = symbol,
+                                timeframe = frame,
+                                forceRefresh = true
+                            )
+                            multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            errorMessage = error.message ?: "خطا در به‌روزرسانی $frame"
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    LaunchedEffect(symbol, supportTimeframe) {
-        loadSupportResistance()
+    LaunchedEffect(multiResults, timeframe, supportTimeframe) {
+        chartResults = multiResults.mapNotNull { result ->
+            result.timeframeSignals
+                .firstOrNull { it.timeframe == timeframe }
+                ?.candles
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { result.exchange to it }
+        }
+
+        supportResults = multiResults.mapNotNull { result ->
+            result.timeframeSignals
+                .firstOrNull { it.timeframe == supportTimeframe }
+                ?.candles
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { candles ->
+                    result.exchange to SupportResistanceEngine.analyze(candles)
+                }
+        }
     }
 
     MaterialTheme {
@@ -164,10 +155,7 @@ fun AnalysisScreen(symbol: String) {
                     )
 
                     Button(
-                        onClick = {
-                            loadAnalysis()
-                            loadSupportResistance()
-                        },
+                        onClick = { loadAnalysis(forceRefresh = true) },
                         enabled = !loading && !supportLoading,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -254,7 +242,7 @@ fun AnalysisScreen(symbol: String) {
                                 }
 
                                 Button(
-                                    onClick = { loadAnalysis() },
+                                    onClick = { refreshTimeframe(timeframe) },
                                     enabled = !loading,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFF8652D8)
@@ -377,7 +365,7 @@ fun AnalysisScreen(symbol: String) {
                                 }
 
                                 Button(
-                                    onClick = { loadSupportResistance() },
+                                    onClick = { refreshTimeframe(supportTimeframe) },
                                     enabled = !supportLoading,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFF8652D8)
