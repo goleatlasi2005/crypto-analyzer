@@ -71,4 +71,38 @@ class IndicatorCorrectionsTest {
         }
         assertNull(SignalEngine.analyze(candles, nowMillis = 60L))
     }
+
+    @Test
+    fun closedCandlesAreSortedDeduplicatedAndValidated() {
+        val later = candle(2, 5.0, 2.0, 4.0, closeTime = 30)
+        val earlier = candle(1, 4.0, 1.0, 3.0, closeTime = 20)
+        val duplicate = later.copy(close = 4.5, open = 4.5)
+        val malformed = candle(3, 2.0, 4.0, 3.0, closeTime = 40)
+
+        val result = SignalEngine.closedCandles(
+            listOf(later, malformed, earlier, duplicate),
+            nowMillis = 100L
+        )
+
+        assertEquals(listOf(20L, 30L), result.map { it.closeTime })
+        assertEquals(4.5, result.last().close, 1e-9)
+    }
+
+    @Test
+    fun supportResistanceIgnoresTheStillOpenLastCandle() {
+        val candles = (0 until 80).map { index ->
+            candle(
+                index = index,
+                high = index + 3.0,
+                low = index + 1.0,
+                close = index + 2.0,
+                closeTime = index + 1L
+            )
+        }
+
+        val withOpenCandle = SupportResistanceEngine.analyze(candles, nowMillis = 80L)
+        val withoutOpenCandle = SupportResistanceEngine.analyze(candles.dropLast(1), nowMillis = 80L)
+
+        assertEquals(withoutOpenCandle, withOpenCandle)
+    }
 }
