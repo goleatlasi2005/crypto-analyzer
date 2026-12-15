@@ -93,7 +93,11 @@ class CandleRepository {
         candleHttpClient.newCall(request).execute().use { response ->
 
             if (!response.isSuccessful) {
-                error("خطای Binance: ${response.code}")
+                val responseBody = response.body?.string().orEmpty()
+                val apiMessage = runCatching {
+                    org.json.JSONObject(responseBody).optString("msg").takeIf { it.isNotBlank() }
+                }.getOrNull()
+                error("خطای Binance: HTTP ${response.code}${apiMessage?.let { " - $it" } ?: ""}")
             }
 
             val json = JSONArray(
@@ -170,11 +174,19 @@ class CandleRepository {
                 response.body?.string() ?: error("پاسخی دریافت نشد")
             )
 
-            if (json.optString("s") != "ok") {
-                error("اطلاعات کندل از Nobitex دریافت نشد")
+            val apiStatus = json.optString("s")
+            if (apiStatus != "ok") {
+                val apiMessage = json.optString("errmsg").takeIf { it.isNotBlank() }
+                error(
+                    "خطای داده Nobitex: وضعیت $apiStatus" +
+                        (apiMessage?.let { " - $it" } ?: "")
+                )
             }
 
             val times = json.getJSONArray("t")
+            if (times.length() == 0) {
+                error("Nobitex پاسخ موفق داد اما هیچ کندلی برای $interval برنگرداند.")
+            }
             val opens = json.getJSONArray("o")
             val highs = json.getJSONArray("h")
             val lows = json.getJSONArray("l")
