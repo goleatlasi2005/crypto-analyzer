@@ -29,8 +29,16 @@ class CandleRepository {
 
     private suspend fun cached(
         key: String,
+        forceRefresh: Boolean = false,
         fetch: suspend () -> CandleSeries
     ): CandleSeries {
+        if (forceRefresh) {
+            while (true) {
+                val existing = requestCache[key] ?: break
+                if (existing.completedAt == null) return existing.result.await()
+                if (requestCache.remove(key, existing)) break
+            }
+        }
         while (true) {
             val now = System.currentTimeMillis()
             val existing = requestCache[key]
@@ -62,8 +70,9 @@ class CandleRepository {
     suspend fun getBinanceCandles(
         symbol: String,
         interval: String,
-        limit: Int = 200
-    ): CandleSeries = cached("binance:${symbol.uppercase()}:$interval:$limit") {
+        limit: Int = 200,
+        forceRefresh: Boolean = false
+    ): CandleSeries = cached("binance:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
         fetchBinanceCandles(symbol, interval, limit)
     }
 
@@ -116,8 +125,9 @@ class CandleRepository {
     suspend fun getNobitexCandles(
         symbol: String,
         interval: String,
-        limit: Int = 200
-    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval:$limit") {
+        limit: Int = 200,
+        forceRefresh: Boolean = false
+    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
         fetchNobitexCandles(symbol, interval, limit)
     }
 
