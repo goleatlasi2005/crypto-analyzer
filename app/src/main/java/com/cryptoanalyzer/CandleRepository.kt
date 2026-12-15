@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.coroutines.CompletableDeferred
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 
 private val candleHttpClient = OkHttpClient()
@@ -20,7 +22,50 @@ internal fun nobitexResolution(interval: String): Int = when (interval) {
 
 class CandleRepository {
 
+    private data class CachedRequest(
+        val createdAt: Long,
+        val result: CompletableDeferred<CandleSeries>
+    )
+
+    private suspend fun cached(
+        key: String,
+        fetch: suspend () -> CandleSeries
+    ): CandleSeries {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val existing = requestCache[key]
+            if (existing != null) {
+                if (now - existing.createdAt < CACHE_TTL_MS) {
+                    return existing.result.await()
+                }
+                requestCache.remove(key, existing)
+                continue
+            }
+
+            val pending = CachedRequest(now, CompletableDeferred())
+            if (requestCache.putIfAbsent(key, pending) == null) {
+                try {
+                    val value = fetch()
+                    pending.result.complete(value)
+                    return value
+                } catch (error: Throwable) {
+                    pending.result.completeExceptionally(error)
+                    requestCache.remove(key, pending)
+                    throw error
+                }
+            }
+        }
+    }
+
     suspend fun getBinanceCandles(
+        symbol: String,
+        interval: String,
+        limit: Int = 200
+    ): CandleSeries = cached("binance:${symbol.uppercase()}:$interval:$limit") {
+        fetchBinanceCandles(symbol, interval, limit)
+    }
+
+    private suspend fun fetchBinanceCandles(
         symbol: String,
         interval: String,
         limit: Int = 200
@@ -70,6 +115,14 @@ class CandleRepository {
         symbol: String,
         interval: String,
         limit: Int = 200
+    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval:$limit") {
+        fetchNobitexCandles(symbol, interval, limit)
+    }
+
+    private suspend fun fetchNobitexCandles(
+        symbol: String,
+        interval: String,
+        limit: Int
     ): CandleSeries = withContext(Dispatchers.IO) {
 
         val resolution = nobitexResolution(interval)
@@ -127,6 +180,10 @@ class CandleRepository {
                 candles = candles
             )
         }
+    }
+    companion object {
+        private const val CACHE_TTL_MS = 15_000L
+        private val requestCache = ConcurrentHashMap<String, CachedRequest>()
     }
 }
 
