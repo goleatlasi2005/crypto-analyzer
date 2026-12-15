@@ -65,10 +65,10 @@ class CandleRepository {
         val resolution = when (interval) {
             "5m" -> 5
             "15m" -> 15
+            "30m" -> 30
             "1h" -> 60
             "4h" -> 240
             "1d" -> 1440
-            "1w" -> 10080
             else -> error("تایم‌فریم پشتیبانی نمی‌شود")
         }
 
