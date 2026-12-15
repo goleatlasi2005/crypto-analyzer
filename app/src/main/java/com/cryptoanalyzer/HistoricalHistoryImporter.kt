@@ -55,6 +55,9 @@ class HistoricalHistoryImporter(
                         )
                     )
                 }
+                if (dataset.candles.isEmpty()) {
+                    error("هیچ کندل معتبر و بسته‌شده‌ای برای این مجموعه دریافت نشد.")
+                }
                 val file = withContext(Dispatchers.IO) { store.save(dataset) }
                 results += HistoricalSeriesImportResult(
                     request = request,
@@ -88,7 +91,7 @@ class HistoricalHistoryImporter(
 
     internal fun buildRequests(range: HistoricalDateRange): List<HistoricalCandleRequest> =
         buildList {
-            HistoricalExchange.entries.forEach { exchange ->
+            HistoricalExchange.values().forEach { exchange ->
                 listOf("BTC", "ETH").forEach { symbol ->
                     listOf("5m", "15m", "30m", "1h", "4h", "1d").forEach { timeframe ->
                         add(
