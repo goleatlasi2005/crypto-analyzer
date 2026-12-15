@@ -242,7 +242,7 @@ class HistoricalCandleRepository(
         return if (normalized.endsWith("USDT")) normalized else normalized + "USDT"
     }
 
-    private fun buildDataset(
+    internal fun buildDataset(
         request: HistoricalCandleRequest,
         raw: List<Candle>,
         pages: Int,
