@@ -63,7 +63,7 @@ fun AnalysisScreen(symbol: String) {
                     val binance = async {
                         runCatching {
                             candleRepository.getBinanceCandles(
-                                symbol, timeframe, 100
+                                symbol, timeframe, 200
                             ).candles
                         }.getOrNull()
                     }
@@ -294,7 +294,7 @@ fun AnalysisScreen(symbol: String) {
                                                 color = Color.LightGray
                                             )
 
-                                            CandlestickChart(candles = chart.second)
+                                            CandlestickChart(candles = chart.second.takeLast(100))
 
                                             chart.second.lastOrNull()?.let { last ->
                                                 Text(
@@ -635,6 +635,22 @@ private fun ExchangeMultiTimeframeSummary(result: ExchangeMultiTimeframeAnalysis
                         Text("برای این بازه برآیند جهت‌دار یا داده کافی وجود ندارد.", color = Color.LightGray, fontSize = 12.sp)
                     }
                 }
+            }
+        }
+        val failedFrames = result.timeframeSignals.filter { it.error != null }
+        if (failedFrames.isNotEmpty()) {
+            Divider(color = Color.DarkGray)
+            Text(
+                "وضعیت دریافت داده",
+                color = analysisPurple,
+                fontWeight = FontWeight.Bold
+            )
+            failedFrames.forEach { frame ->
+                Text(
+                    "${frame.timeframe}: ${frame.error}",
+                    color = Color(0xFFFBBF24),
+                    fontSize = 12.sp
+                )
             }
         }
         Divider(color = Color.DarkGray)
