@@ -5,7 +5,7 @@ analysis request from 200 candles and does not change the live refresh schedule.
 
 ## Range and symbols
 
-Use \`HistoricalDateRange.lastSixCalendarMonths()\` to create the requested interval.
+Use HistoricalDateRange.lastSixCalendarMonths() to create the requested interval.
 The range is calculated in UTC by subtracting six calendar months, not by assuming
 that six months always equals 180 days. The end timestamp is exclusive.
 
@@ -15,11 +15,11 @@ and ETHUSDT); supported intervals are 5m, 15m, 30m, 1h, 4h, and 1d.
 
 ## Pagination
 
-- Binance Spot klines use \`startTime\`, \`endTime\`, and \`limit=1000\`. The next page
+- Binance Spot klines use startTime, endTime, and limit=1000. The next page
   starts one interval after the last returned candle's open time. The official API
   documents chronological results and time-window pagination:
   https://developers.binance.com/en/docs/products/spot/rest-api
-- Nobitex UDF history uses Unix seconds, a resolution string, and \`page\`; the
+- Nobitex UDF history uses Unix seconds, a resolution string, and page; the
   documented response limit is 500 candles per page:
   https://github.com/nobitex/docs-api/blob/master/source/includes/_market_data.md
 - Requests are sequential and paced. HTTP 429 and server errors use bounded retries
@@ -37,20 +37,20 @@ current clock and its open time is inside the requested half-open range.
 
 There is no synthetic candle insertion. Missing intervals, irregular timestamp gaps,
 duplicates, malformed OHLCV rows, and unfinished candles are counted in
-\`HistoricalDataQuality\`. Gaps are retained as gaps for downstream evaluation.
+HistoricalDataQuality. Gaps are retained as gaps for downstream evaluation.
 The daily candle's exchange-provided timestamp is preserved; it is not shifted to the
 device's local timezone or to European daylight-saving time.
 
 ## Storage
 
-\`HistoricalDatasetStore\` writes one CSV per exchange/symbol/timeframe under the
+HistoricalDatasetStore writes one CSV per exchange/symbol/timeframe under the
 directory supplied by the caller. Files use UTC Unix milliseconds and can be
 reproduced from the same request range. Saving one dataset never mixes its candles
 with another exchange or timeframe.
 
 ## Evaluation guardrails
 
-Pass only validated, closed candles to \`TrendBacktest.evaluate\`. Report the data
+Pass only validated, closed candles to TrendBacktest.evaluate. Report the data
 quality counters alongside trend metrics. A dataset with missing intervals or
 incomplete pagination must not be presented as complete six-month coverage.
 Synthetic unit tests verify code behavior; they are not historical market results.
