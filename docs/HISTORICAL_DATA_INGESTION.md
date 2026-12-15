@@ -9,9 +9,12 @@ Use HistoricalDateRange.lastSixCalendarMonths() to create the requested interval
 The range is calculated in UTC by subtracting six calendar months, not by assuming
 that six months always equals 180 days. The end timestamp is exclusive.
 
-Run one request per exchange, symbol, and timeframe. Keep Binance and Nobitex datasets
-separate. Supported symbols are BTC and ETH (the request normalizes these to BTCUSDT
-and ETHUSDT); supported intervals are 5m, 15m, 30m, 1h, 4h, and 1d.
+HistoricalHistoryImporter runs the full 24-series plan: two exchanges × BTC/ETH × six
+timeframes. It reports per-series success/failure and page progress, and writes each
+successful series as soon as it finishes so a later failure does not erase earlier
+datasets. Keep Binance and Nobitex datasets separate. Supported symbols are BTC and
+ETH (normalized to BTCUSDT and ETHUSDT); supported intervals are 5m, 15m, 30m, 1h,
+4h, and 1d.
 
 ## Pagination
 
