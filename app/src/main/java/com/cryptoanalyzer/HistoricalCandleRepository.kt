@@ -108,10 +108,14 @@ class HistoricalCandleRepository(
                     ).toInt().coerceAtLeast(1)
                 val maxPages = (expected + NOBITEX_PAGE_SIZE - 1) / NOBITEX_PAGE_SIZE + 2
                 var previousPageKeys: Set<Long>? = null
+                var paginationExhausted = false
                 for (pageNumber in 1..maxPages) {
                     val page = fetchNobitexPage(request, pageNumber)
                     pages++
-                    if (page.isEmpty()) break
+                    if (page.isEmpty()) {
+                        paginationExhausted = true
+                        break
+                    }
                     val pageKeys = page.map { it.openTime }.toSet()
                     if (pageKeys.isEmpty() || pageKeys == previousPageKeys) {
                         error("صفحه‌بندی Nobitex داده تکراری برگرداند؛ برای جلوگیری از حلقه متوقف شد.")
@@ -119,8 +123,17 @@ class HistoricalCandleRepository(
                     previousPageKeys = pageKeys
                     raw += page
                     onProgress(HistoricalFetchProgress(pageNumber, pages, raw.size))
-                    if (page.size < NOBITEX_PAGE_SIZE) break
+                    if (page.size < NOBITEX_PAGE_SIZE) {
+                        paginationExhausted = true
+                        break
+                    }
+                    if (pageNumber == maxPages) {
+                        error("محدودیت ایمنی صفحه‌بندی Nobitex رسید؛ کامل بودن تاریخچه قابل تأیید نیست.")
+                    }
                     delayBetweenPages()
+                }
+                if (!paginationExhausted && raw.isEmpty()) {
+                    error("دریافت تاریخچه Nobitex کامل نشد.")
                 }
             }
         }
