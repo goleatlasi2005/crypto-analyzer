@@ -23,6 +23,10 @@ data class ExchangeMultiTimeframeAnalysis(
 class MultiTimeframeAnalysisRepository(
     private val analysisRepository: AnalysisRepository = AnalysisRepository()
 ) {
+    companion object {
+        internal val supportedTimeframes = listOf("5m", "15m", "30m", "1h", "4h", "1d")
+    }
+
     private val timeframeWeights = linkedMapOf(
         "5m" to 0.5,
         "15m" to 0.75,
@@ -32,7 +36,7 @@ class MultiTimeframeAnalysisRepository(
         "1d" to 2.0
     )
 
-    private val timeframes = timeframeWeights.keys.toList()
+    private val timeframes = supportedTimeframes
 
     suspend fun analyze(
         symbol: String
