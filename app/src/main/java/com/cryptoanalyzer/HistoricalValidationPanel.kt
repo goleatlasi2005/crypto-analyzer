@@ -106,7 +106,7 @@ fun HistoricalValidationPanel() {
                         fontSize = 12.sp
                     )
                     Text(
-                        "کندل مفقود: ${item.missingIntervals} | فاصله نامنظم: ${item.irregularGaps} | ردیف نامعتبر: ${item.malformedRows}",
+                        "کندل مفقود: ${item.missingIntervals} | تکراری: ${item.duplicateRows} | فاصله نامنظم: ${item.irregularGaps} | ردیف نامعتبر: ${item.malformedRows}",
                         color = Color.LightGray,
                         fontSize = 11.sp
                     )
