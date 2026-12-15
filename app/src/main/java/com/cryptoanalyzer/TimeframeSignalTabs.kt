@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
@@ -36,9 +39,12 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
         mutableStateOf(false)
     }
 
-    val selectedSignal = result.timeframeSignals
+    val selectedFrame = result.timeframeSignals
         .firstOrNull { it.timeframe == selectedTimeframe }
-        ?.signal
+    val selectedSignal = selectedFrame?.signal
+    val lastCandleDateTime = selectedFrame?.lastCandleTime?.let { timestamp ->
+        SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.getDefault()).format(Date(timestamp))
+    }
 
     val signalColor = when (selectedSignal?.type) {
         SignalType.BUY -> Color(0xFF4ADE80)
@@ -112,6 +118,14 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
                         color = Color(0xFFB68CFF),
                         fontWeight = FontWeight.Bold
                     )
+
+                    if (lastCandleDateTime != null) {
+                        Text(
+                            "آخرین کندل بسته‌شده مبنای سیگنال: $lastCandleDateTime",
+                            color = Color.LightGray,
+                            fontSize = 12.sp
+                        )
+                    }
 
                     if (selectedSignal == null) {
                         Text(
