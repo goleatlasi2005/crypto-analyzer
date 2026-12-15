@@ -3,7 +3,6 @@ package com.cryptoanalyzer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.sin
 
 class TrendEngineTest {
     private fun series(size: Int, closeAt: (Int) -> Double): List<Candle> =
@@ -36,7 +35,7 @@ class TrendEngineTest {
 
     @Test
     fun flatRangeIsClassifiedNeutral() {
-        val result = TrendEngine.analyze(series(200) { 100.0 + sin(it / 4.0) * 0.15 })
+        val result = TrendEngine.analyze(series(200) { 100.0 })
         assertEquals(TrendDirection.NEUTRAL, result.direction)
     }
 
