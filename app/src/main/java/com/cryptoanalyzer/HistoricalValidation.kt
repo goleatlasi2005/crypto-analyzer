@@ -68,7 +68,7 @@ class HistoricalValidationRunner {
         val file = HistoricalDatasetStore(directory).fileFor(request)
         if (!file.isFile) {
             return HistoricalSeriesValidation(
-                exchange, symbol, timeframe, expected, 0, 0.0, 0, 0, 0,
+                exchange, symbol, timeframe, expected, 0, 0.0, 0, 0, 0, 0,
                 null, null, null, "فایل تاریخچه پیدا نشد"
             )
         }
