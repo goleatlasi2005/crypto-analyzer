@@ -8,6 +8,9 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.AtomicMoveNotSupportedException
 import java.util.concurrent.TimeUnit
 
 enum class HistoricalExchange { BINANCE, NOBITEX }
@@ -200,37 +203,39 @@ class HistoricalCandleRepository(
     }
 
     private fun getBody(url: String, exchange: HistoricalExchange): String? {
-        var lastError: Throwable? = null
-        repeat(MAX_RETRIES) { attempt ->
+        var lastNetworkError: java.io.IOException? = null
+        for (attempt in 0 until MAX_RETRIES) {
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
                 .header("User-Agent", "CryptoAnalyzerHistoricalData/1.0")
                 .build()
-            try {
-                httpClient.newCall(request).execute().use { response ->
-                    if (response.code == 429 || response.code in 500..599) {
-                        val retryAfter = response.header("Retry-After")?.toLongOrNull()
-                        val waitMillis = (retryAfter?.times(1_000L)
-                            ?: (1_000L shl attempt)).coerceAtMost(30_000L)
-                        if (attempt == MAX_RETRIES - 1) {
-                            error("خطای موقت " + exchange + " پس از تلاش مجدد: HTTP " + response.code)
-                        }
-                        Thread.sleep(waitMillis)
-                        return@use null
-                    }
-                    if (!response.isSuccessful) {
-                        error("خطای " + exchange + ": HTTP " + response.code)
-                    }
-                    return response.body?.string() ?: error("پاسخ خالی از " + exchange)
-                }?.let { return it }
-            } catch (error: Throwable) {
-                lastError = error
+            val response = try {
+                httpClient.newCall(request).execute()
+            } catch (error: java.io.IOException) {
+                lastNetworkError = error
                 if (attempt == MAX_RETRIES - 1) throw error
                 Thread.sleep((1_000L shl attempt).coerceAtMost(30_000L))
+                continue
             }
+            response.use {
+                if (response.code == 429 || response.code in 500..599) {
+                    val retryAfter = response.header("Retry-After")?.toLongOrNull()
+                    val waitMillis = (retryAfter?.times(1_000L)
+                        ?: (1_000L shl attempt)).coerceAtMost(30_000L)
+                    if (attempt == MAX_RETRIES - 1) {
+                        error("خطای موقت " + exchange + " پس از تلاش مجدد: HTTP " + response.code)
+                    }
+                    Thread.sleep(waitMillis)
+                    return@use null
+                }
+                if (!response.isSuccessful) {
+                    error("خطای " + exchange + ": HTTP " + response.code)
+                }
+                response.body?.string() ?: error("پاسخ خالی از " + exchange)
+            }?.let { return it }
         }
-        throw lastError ?: IllegalStateException("دریافت تاریخچه ناموفق بود.")
+        throw lastNetworkError ?: IllegalStateException("دریافت تاریخچه ناموفق بود.")
     }
 
     private suspend fun delayBetweenPages() {
@@ -332,13 +337,15 @@ class HistoricalDatasetStore(private val directory: File) {
                     .append(candle.volume.toString()).appendLine()
             }
         }
-        if (target.exists() && !target.delete()) {
-            temporary.delete()
-            error("نسخه قبلی فایل تاریخچه جایگزین نشد.")
-        }
-        if (!temporary.renameTo(target)) {
-            temporary.delete()
-            error("ذخیره فایل تاریخچه کامل نشد.")
+        try {
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
         return target
     }
