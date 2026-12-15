@@ -46,14 +46,16 @@ class HistoricalHistoryImporter(
         requests.forEachIndexed { index, request ->
             try {
                 val dataset = repository.fetch(request) { page ->
-                    onProgress(
-                        HistoricalBatchProgress(
-                            completedSeries = index,
-                            totalSeries = requests.size,
-                            currentRequest = request,
-                            pageProgress = page
+                    withContext(Dispatchers.Main.immediate) {
+                        onProgress(
+                            HistoricalBatchProgress(
+                                completedSeries = index,
+                                totalSeries = requests.size,
+                                currentRequest = request,
+                                pageProgress = page
+                            )
                         )
-                    )
+                    }
                 }
                 if (dataset.candles.isEmpty()) {
                     error("هیچ کندل معتبر و بسته‌شده‌ای برای این مجموعه دریافت نشد.")
@@ -77,14 +79,16 @@ class HistoricalHistoryImporter(
                     error = error.message ?: "خطای نامشخص هنگام دریافت تاریخچه"
                 )
             }
-            onProgress(
-                HistoricalBatchProgress(
-                    completedSeries = index + 1,
-                    totalSeries = requests.size,
-                    currentRequest = request,
-                    pageProgress = null
+            withContext(Dispatchers.Main.immediate) {
+                onProgress(
+                    HistoricalBatchProgress(
+                        completedSeries = index + 1,
+                        totalSeries = requests.size,
+                        currentRequest = request,
+                        pageProgress = null
+                    )
                 )
-            )
+            }
         }
         return HistoricalBatchResult(range, results)
     }
