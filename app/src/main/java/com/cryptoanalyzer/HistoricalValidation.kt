@@ -12,6 +12,7 @@ data class HistoricalSeriesValidation(
     val actualCandles: Int,
     val coveragePercent: Double,
     val malformedRows: Int,
+    val duplicateRows: Int,
     val missingIntervals: Int,
     val irregularGaps: Int,
     val firstOpenTime: Long?,
@@ -101,6 +102,7 @@ class HistoricalValidationRunner {
             }
         }
         val sorted = candles.distinctBy { it.openTime }.sortedBy { it.openTime }
+        val duplicateRows = candles.size - sorted.size
         var missing = 0
         var irregular = 0
         sorted.zipWithNext().forEach { (a, b) ->
@@ -156,7 +158,7 @@ class HistoricalValidationRunner {
         }
         return HistoricalSeriesValidation(
             exchange, symbol, timeframe, expected, sorted.size, coverage,
-            malformed, missing, irregular, sorted.firstOrNull()?.openTime,
+            malformed, duplicateRows, missing, irregular, sorted.firstOrNull()?.openTime,
             sorted.lastOrNull()?.openTime, backtest, warning
         )
     }
