@@ -54,6 +54,7 @@ class AnalysisRepository(
                     signal = SignalEngine.analyze(series.candles)
                 )
             }.getOrElse { error ->
+                if (error is CancellationException) throw error
                 ExchangeAnalysis(
                     exchange = "Nobitex",
                     symbol = symbol,
