@@ -258,11 +258,8 @@ class HistoricalCandleRepository(
             it.openTime >= request.startTimeMillis &&
                 it.openTime < request.endTimeExclusiveMillis
         }
-        val unique = inRange.groupBy { it.openTime }.values.map { it.last() }.sortedBy { it.openTime }
-        val duplicateCount = inRange.size - unique.size
         var invalidCount = 0
-        var unfinishedCount = 0
-        val valid = unique.filter { candle ->
+        val structurallyValid = inRange.filter { candle ->
             val validOhlc = candle.closeTime >= candle.openTime &&
                 candle.open.isFinite() && candle.high.isFinite() &&
                 candle.low.isFinite() && candle.close.isFinite() &&
@@ -270,12 +267,21 @@ class HistoricalCandleRepository(
                 candle.high >= maxOf(candle.open, candle.close) &&
                 candle.low <= minOf(candle.open, candle.close) &&
                 candle.high >= candle.low
-            when {
-                !validOhlc -> { invalidCount++; false }
-                candle.closeTime >= now -> { unfinishedCount++; false }
-                else -> true
-            }
+            if (!validOhlc) invalidCount++
+            validOhlc
         }
+        var unfinishedCount = 0
+        val closed = structurallyValid.filter { candle ->
+            if (candle.closeTime >= now) {
+                unfinishedCount++
+                false
+            } else true
+        }
+        // A malformed or unfinished duplicate must not overwrite a valid closed candle.
+        val valid = closed.groupBy { it.openTime }.values
+            .map { duplicates -> duplicates.last() }
+            .sortedBy { it.openTime }
+        val duplicateCount = closed.size - valid.size
         var missingIntervals = 0
         var irregularGaps = 0
         valid.zipWithNext().forEach { (previous, next) ->
