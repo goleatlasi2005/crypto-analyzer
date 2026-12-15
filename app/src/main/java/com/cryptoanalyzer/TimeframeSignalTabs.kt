@@ -132,24 +132,25 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
                         )
 
                         Text(
-                            "نقطه ورود: ${selectedSignal.entryPrice}",
+                            if (selectedSignal.type == SignalType.HOLD) {
+                                "قیمت مرجع: ${selectedSignal.entryPrice}"
+                            } else {
+                                "نقطه ورود: ${selectedSignal.entryPrice}"
+                            },
                             color = Color.White
                         )
 
-                        Text(
-                            "حد ضرر: ${selectedSignal.stopLoss}",
-                            color = Color(0xFFF87171)
-                        )
+                        selectedSignal.stopLoss?.let { stopLoss ->
+                            Text("حد ضرر: $stopLoss", color = Color(0xFFF87171))
+                        }
 
-                        Text(
-                            "هدف اول: ${selectedSignal.takeProfit1}",
-                            color = Color(0xFF4ADE80)
-                        )
+                        selectedSignal.takeProfit1?.let { target ->
+                            Text("هدف اول: $target", color = Color(0xFF4ADE80))
+                        }
 
-                        Text(
-                            "هدف دوم: ${selectedSignal.takeProfit2}",
-                            color = Color(0xFF4ADE80)
-                        )
+                        selectedSignal.takeProfit2?.let { target ->
+                            Text("هدف دوم: $target", color = Color(0xFF4ADE80))
+                        }
 
                         if (selectedSignal.reasons.isNotEmpty()) {
                             Row(
