@@ -111,6 +111,44 @@ fun TimeframeSignalTabs(result: ExchangeMultiTimeframeAnalysis) {
                         )
                     }
 
+                    val trend = selectedFrame?.trend
+                    val trendText = when (trend?.direction) {
+                        TrendDirection.BULLISH -> "صعودی"
+                        TrendDirection.BEARISH -> "نزولی"
+                        TrendDirection.NEUTRAL -> "خنثی"
+                        TrendDirection.INSUFFICIENT_DATA, null -> "داده کافی نیست"
+                    }
+                    val trendColor = when (trend?.direction) {
+                        TrendDirection.BULLISH -> Color(0xFF4ADE80)
+                        TrendDirection.BEARISH -> Color(0xFFF87171)
+                        TrendDirection.NEUTRAL -> Color(0xFFFBBF24)
+                        else -> Color.LightGray
+                    }
+                    val strengthText = when (trend?.strength) {
+                        TrendStrength.STRONG -> "قوی"
+                        TrendStrength.MEDIUM -> "متوسط"
+                        TrendStrength.WEAK -> "ضعیف"
+                        else -> "—"
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF29213D))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("تشخیص مستقل روند", color = Color(0xFFB68CFF), fontWeight = FontWeight.Bold)
+                            Text("وضعیت روند: $trendText", color = trendColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            if (trend?.direction != TrendDirection.INSUFFICIENT_DATA && trend != null) {
+                                Text("قدرت روند: $strengthText | امتیاز: ${trend.score}", color = Color.White, fontSize = 12.sp)
+                            }
+                            trend?.reasons?.forEach { reason ->
+                                Text("• $reason", color = Color.LightGray, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
                     if (selectedSignal == null) {
                         Text(
                             selectedFrame?.error ?: "برای این تایم‌فریم سیگنالی تولید نشده است.",
