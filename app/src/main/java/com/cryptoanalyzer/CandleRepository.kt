@@ -201,7 +201,7 @@ class CandleRepository {
             ?: error("تایم‌فریم پشتیبانی نمی‌شود")
         val end = System.currentTimeMillis() / 1000L
         val start = end - (intervalMillis / 1000L) * limit
-        val url = BITPIN_API_BASE_URL + "/api/v1/mkt/candles/".toHttpUrl().newBuilder()
+        val url = (BITPIN_API_BASE_URL + "/api/v1/mkt/candles/").toHttpUrl().newBuilder()
             .addQueryParameter("symbol", bitpinMarketSymbol(symbol))
             .addQueryParameter("res", bitpinResolution(interval))
             .addQueryParameter("from", start.toString())
