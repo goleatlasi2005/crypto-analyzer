@@ -34,7 +34,10 @@ class MultiTimeframeAnalysisRepository(
     private val analysisRepository: AnalysisRepository = AnalysisRepository()
 ) {
     constructor(context: Context) : this(
-        AnalysisRepository(nobitexCache = NobitexAnalysisCache(context.applicationContext))
+        AnalysisRepository(
+            nobitexCache = NobitexAnalysisCache(context.applicationContext, "nobitex"),
+            binanceCache = NobitexAnalysisCache(context.applicationContext, "binance")
+        )
     )
     companion object {
         internal val supportedTimeframes = listOf("5m", "15m", "30m", "1h", "4h", "1d")

@@ -19,8 +19,14 @@ data class NobitexAnalysisSnapshot(
  * Durable per-symbol/timeframe cache. The full candle history and the last
  * completed analysis survive screen recreation and process restarts.
  */
-class NobitexAnalysisCache(context: Context) {
-    private val directory = File(context.applicationContext.filesDir, "nobitex_analysis_cache")
+class NobitexAnalysisCache(
+    context: Context,
+    private val sourceNamespace: String = "nobitex"
+) {
+    private val directory = File(
+        context.applicationContext.filesDir,
+        "${sourceNamespace}_analysis_cache"
+    )
 
     @Synchronized
     fun load(symbol: String, timeframe: String): NobitexAnalysisSnapshot? {
@@ -69,7 +75,7 @@ class NobitexAnalysisCache(context: Context) {
     @Synchronized
     fun save(snapshot: NobitexAnalysisSnapshot) {
         if (!directory.exists() && !directory.mkdirs()) {
-            error("پوشه ذخیره تحلیل نوبیتکس ساخته نشد.")
+            error("پوشه ذخیره تحلیل $sourceNamespace ساخته نشد.")
         }
         val series = snapshot.series
         val candles = JSONArray()

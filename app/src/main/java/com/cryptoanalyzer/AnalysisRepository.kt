@@ -17,7 +17,10 @@ data class ExchangeAnalysis(
 
 class AnalysisRepository(
     private val candleRepository: CandleRepository = CandleRepository(),
-    private val nobitexCache: NobitexAnalysisCache? = null
+    private val nobitexCache: NobitexAnalysisCache? = null,
+    private val binanceCache: NobitexAnalysisCache? = null,
+    private val binanceSignalEngine: BinanceSignalEngine = BinanceSignalEngine(),
+    private val nobitexSignalEngine: NobitexSignalEngine = NobitexSignalEngine()
 ) {
     suspend fun analyze(
         symbol: String,
@@ -65,12 +68,12 @@ class AnalysisRepository(
                 forceRefresh = forceRefresh
             )
             val now = System.currentTimeMillis()
-            val completed = SignalEngine.closedCandles(series.candles, now)
+            val completed = nobitexSignalEngine.closedCandles(series.candles, now)
             val previousCompleted = previous?.let {
-                SignalEngine.closedCandles(it.series.candles, now)
+                nobitexSignalEngine.closedCandles(it.series.candles, now)
             }
             val unchanged = previous != null && previousCompleted == completed
-            val signal = if (unchanged) previous?.signal else SignalEngine.analyze(series.candles, now)
+            val signal = if (unchanged) previous?.signal else nobitexSignalEngine.analyze(series.candles, now)
             val lastCloseTime = completed.lastOrNull()?.closeTime
             val analysisError = when {
                 completed.size < 60 ->
@@ -129,38 +132,70 @@ class AnalysisRepository(
         symbol: String,
         timeframe: String,
         fetch: suspend () -> CandleSeries
-    ): ExchangeAnalysis = try {
-        val series = fetch()
-        val now = System.currentTimeMillis()
-        val completedCandles = SignalEngine.closedCandles(series.candles, now)
-        val signal = SignalEngine.analyze(series.candles, now)
-        val analysisError = when {
-            completedCandles.size < 60 ->
-                "داده دریافت شد، اما فقط ${completedCandles.size} کندل بسته‌شده معتبر وجود دارد؛ حداقل ۶۰ کندل لازم است."
-            signal == null ->
-                "۶۰ کندل یا بیشتر دریافت شد، اما محاسبه یکی از اندیکاتورها نتیجه معتبر نداد."
-            else -> null
+    ): ExchangeAnalysis {
+        // Binance owns a separate persisted series and signal snapshot.
+        val previous = if (exchange == "Binance") binanceCache?.load(symbol, timeframe) else null
+        return try {
+            val series = fetch()
+            val now = System.currentTimeMillis()
+            val completedCandles = binanceSignalEngine.closedCandles(series.candles, now)
+            val previousCompleted = previous?.let {
+                binanceSignalEngine.closedCandles(it.series.candles, now)
+            }
+            val unchanged = previous != null && previousCompleted == completedCandles
+            val signal = if (unchanged) previous?.signal
+                else binanceSignalEngine.analyze(series.candles, now)
+            val analysisError = when {
+                completedCandles.size < 60 ->
+                    "داده دریافت شد، اما فقط ${completedCandles.size} کندل بسته‌شده معتبر وجود دارد؛ حداقل ۶۰ کندل لازم است."
+                signal == null ->
+                    "۶۰ کندل یا بیشتر دریافت شد، اما محاسبه یکی از اندیکاتورها نتیجه معتبر نداد."
+                else -> null
+            }
+            val result = ExchangeAnalysis(
+                exchange = exchange,
+                symbol = symbol,
+                timeframe = timeframe,
+                candles = series.candles,
+                signal = signal,
+                lastCandleTime = completedCandles.lastOrNull()?.closeTime,
+                dataQuality = series.quality,
+                error = analysisError
+            )
+            if (exchange == "Binance") {
+                binanceCache?.save(
+                    NobitexAnalysisSnapshot(
+                        series = series,
+                        signal = signal,
+                        lastAnalyzedCloseTime = completedCandles.lastOrNull()?.closeTime
+                    )
+                )
+            }
+            result
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            if (previous != null) {
+                ExchangeAnalysis(
+                    exchange = exchange,
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    candles = previous.series.candles,
+                    signal = previous.signal,
+                    lastCandleTime = previous.lastAnalyzedCloseTime,
+                    dataQuality = previous.series.quality,
+                    error = "به‌روزرسانی جدید انجام نشد؛ آخرین تحلیل ذخیره‌شده نمایش داده می‌شود. ${error.message.orEmpty()}"
+                )
+            } else {
+                ExchangeAnalysis(
+                    exchange = exchange,
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    candles = emptyList(),
+                    signal = null,
+                    lastCandleTime = null,
+                    error = error.message ?: "خطای نامشخص در دریافت داده"
+                )
+            }
         }
-        ExchangeAnalysis(
-            exchange = exchange,
-            symbol = symbol,
-            timeframe = timeframe,
-            candles = series.candles,
-            signal = signal,
-            lastCandleTime = completedCandles.lastOrNull()?.closeTime,
-            dataQuality = series.quality,
-            error = analysisError
-        )
-    } catch (error: Throwable) {
-        if (error is CancellationException) throw error
-        ExchangeAnalysis(
-            exchange = exchange,
-            symbol = symbol,
-            timeframe = timeframe,
-            candles = emptyList(),
-            signal = null,
-            lastCandleTime = null,
-            error = error.message ?: "خطای نامشخص در دریافت داده"
-        )
     }
 }
