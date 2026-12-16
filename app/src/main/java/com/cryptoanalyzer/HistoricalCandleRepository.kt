@@ -159,7 +159,7 @@ class HistoricalCandleRepository(
         )
         val url = "https://api.bitpin.org/api/v1/mkt/candles/".toHttpUrl().newBuilder()
             .addQueryParameter("symbol", bitpinMarketSymbol(request.symbol))
-            .addQueryParameter("res", request.timeframe)
+            .addQueryParameter("res", bitpinResolution(request.timeframe))
             .addQueryParameter("from", (cursorMillis / 1000L).toString())
             .addQueryParameter("to", (stopMillis / 1000L).toString())
             .build()
