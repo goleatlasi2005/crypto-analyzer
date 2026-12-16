@@ -24,27 +24,37 @@ private fun jsonNumber(item: JSONObject, key: String): Double {
     }
 }
 
-private fun parseBitpinCandles(body: String, symbol: String, interval: String): CandleSeries {
+internal fun parseBitpinCandles(
+    body: String,
+    symbol: String,
+    interval: String,
+    startTimeMillis: Long,
+    endTimeExclusiveMillis: Long
+): CandleSeries {
+    require(endTimeExclusiveMillis > startTimeMillis) { "بازه زمانی دریافت کندل معتبر نیست" }
+    val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
+        ?: error("تایم‌فریم پشتیبانی نمی‌شود")
     val array = JSONArray(body)
-    val intervalMillis = when (interval) {
-        "5m" -> 5 * 60_000L
-        "15m" -> 15 * 60_000L
-        "30m" -> 30 * 60_000L
-        "1h" -> 60 * 60_000L
-        "4h" -> 4 * 60 * 60_000L
-        "1d" -> 24 * 60 * 60_000L
-        else -> error("تایم‌فریم پشتیبانی نمی‌شود")
-    }
-    val candles = (0 until array.length()).map { index ->
+    var outOfRange = 0
+    var invalid = 0
+    val inRange = (0 until array.length()).mapNotNull { index ->
         val item = array.getJSONObject(index)
         val ts = item.opt("ts")
         val openTime = when (ts) {
             is Number -> (ts.toDouble() * 1000.0).toLong()
             is String -> ((ts.toDoubleOrNull() ?: error("زمان نامعتبر Bitpin")) * 1000.0).toLong()
-            else -> item.optLong("time", 0L).takeIf { it > 0L }
-                ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
+            else -> {
+                // Bitpin's daily 'time' field was observed one day ahead of 'ts'.
+                if (interval == "1d") error("فیلد ts برای کندل روزانه Bitpin الزامی است")
+                item.optLong("time", 0L).takeIf { it > 0L }
+                    ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
+            }
         }
-        Candle(
+        if (openTime < startTimeMillis || openTime >= endTimeExclusiveMillis) {
+            outOfRange++
+            return@mapNotNull null
+        }
+        val candle = Candle(
             openTime = openTime,
             open = jsonNumber(item, "open"),
             high = jsonNumber(item, "high"),
@@ -53,8 +63,33 @@ private fun parseBitpinCandles(body: String, symbol: String, interval: String): 
             volume = jsonNumber(item, "volume"),
             closeTime = openTime + intervalMillis - 1L
         )
+        val valid = candle.open.isFinite() && candle.high.isFinite() &&
+            candle.low.isFinite() && candle.close.isFinite() &&
+            candle.volume.isFinite() && candle.volume >= 0.0 &&
+            candle.high >= maxOf(candle.open, candle.close) &&
+            candle.low <= minOf(candle.open, candle.close) && candle.high >= candle.low
+        if (!valid) { invalid++; null } else candle
     }.sortedBy { it.openTime }
-    return CandleSeries(symbol = symbol.uppercase(), interval = interval, candles = candles)
+    val candles = inRange.groupBy { it.openTime }.values
+        .map { duplicates -> duplicates.last() }.sortedBy { it.openTime }
+    val duplicatesRemoved = inRange.size - candles.size
+    var missingIntervals = 0
+    var irregularGaps = 0
+    candles.zipWithNext().forEach { (previous, next) ->
+        val delta = next.openTime - previous.openTime
+        if (delta > intervalMillis) {
+            missingIntervals += ((delta / intervalMillis) - 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            if (delta % intervalMillis != 0L) irregularGaps++
+        } else if (delta <= 0L || delta % intervalMillis != 0L) irregularGaps++
+    }
+    return CandleSeries(
+        symbol = symbol.uppercase(), interval = interval, candles = candles,
+        quality = CandleSeriesQuality(
+            rawCandlesReceived = array.length(), duplicateCandlesRemoved = duplicatesRemoved,
+            invalidCandlesRemoved = invalid, outOfRangeCandlesRemoved = outOfRange,
+            missingIntervals = missingIntervals, irregularGaps = irregularGaps
+        )
+    )
 }
 
 class CandleRepository {
@@ -166,7 +201,7 @@ class CandleRepository {
             ?: error("تایم‌فریم پشتیبانی نمی‌شود")
         val end = System.currentTimeMillis() / 1000L
         val start = end - (intervalMillis / 1000L) * limit
-        val url = "https://api.bitpin.org/api/v1/mkt/candles/".toHttpUrl().newBuilder()
+        val url = BITPIN_API_BASE_URL + "/api/v1/mkt/candles/".toHttpUrl().newBuilder()
             .addQueryParameter("symbol", bitpinMarketSymbol(symbol))
             .addQueryParameter("res", bitpinResolution(interval))
             .addQueryParameter("from", start.toString())
@@ -178,7 +213,9 @@ class CandleRepository {
             parseBitpinCandles(
                 response.body?.string() ?: error("پاسخ خالی از Bitpin"),
                 symbol,
-                interval
+                interval,
+                start * 1000L,
+                end * 1000L
             )
         }
     }
