@@ -11,8 +11,8 @@ class CandleRepositoryTest {
             {"ts":0,"open":"10","high":"12","low":"9","close":"11","volume":"5"},
             {"ts":0,"open":"10","high":"13","low":"9","close":"12","volume":"6"},
             {"ts":300,"open":"12","high":"13","low":"11","close":"12.5","volume":"4"},
-            {"ts":600,"open":"13","high":"14","low":"12","close":"13.5","volume":"3"},
-            {"ts":900,"open":"15","high":"14","low":"14","close":"15","volume":"1"}
+            {"ts":600,"open":"13","high":"12","low":"12","close":"13.5","volume":"3"},
+            {"ts":900,"open":"15","high":"16","low":"14","close":"15","volume":"1"}
         ]"""
         val result = parseBitpinCandles(
             json, "BTC", "5m", startTimeMillis = 0L, endTimeExclusiveMillis = 900_000L
