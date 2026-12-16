@@ -35,7 +35,7 @@ def probe(symbol, frame, resolution, start, end, page, case):
             "first_utc": datetime.fromtimestamp(stamps[0], timezone.utc).isoformat() if stamps else None,
             "last_utc": datetime.fromtimestamp(stamps[-1], timezone.utc).isoformat() if stamps else None,
             "first_ts": stamps[0] if stamps else None, "last_ts": stamps[-1] if stamps else None,
-            "in_range": all(start <= stamp <= end for stamp in stamps),
+            "in_range": all((start is None or start <= stamp) and stamp <= end for stamp in stamps),
             "increasing": all(a < b for a, b in zip(stamps, stamps[1:])),
         }
     except Exception as exc:
@@ -48,40 +48,35 @@ def probe(symbol, frame, resolution, start, end, page, case):
 
 def main():
     report = {"generated_utc": datetime.now(timezone.utc).isoformat(), "probes": []}
-    for symbol in SYMBOLS:
-        for frame, (seconds, resolution) in FRAMES.items():
-            old_end = OLD + 450 * seconds
-            recent_end = RECENT + 450 * seconds
-            cases = [
-                ("old_bounded", OLD, old_end, 1),
-                ("old_bounded_page2", OLD, old_end, 2),
-                ("recent_bounded", RECENT, recent_end, 1),
-            ]
-            wide_end = OLD + 1200 * seconds
-            cases.extend(("wide_window", OLD, wide_end, page) for page in (1, 2, 3))
-            for case, start, end, page in cases:
-                item = probe(symbol, frame, resolution, start, end, page, case)
-                report["probes"].append(item)
-                print(json.dumps(item, sort_keys=True))
-                time.sleep(1.05)
-
-        # Verify the documented older-page mode with only "to" (no "from").
-        # Probe representative page numbers up to the six-month page estimate.
-        now_ts = int(datetime.now(timezone.utc).timestamp())
-        page_sets = {
+    symbol = "BTCUSDT"
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    for frame, (seconds, resolution) in FRAMES.items():
+        # First establish the recent bounded-window baseline.
+        recent_start = now_ts - 450 * seconds
+        cases = [
+            ("recent_bounded_page1", recent_start, now_ts, 1),
+            ("to_only_page1", None, now_ts, 1),
+            ("to_only_page2", None, now_ts, 2),
+            ("to_only_page3", None, now_ts, 3),
+        ]
+        # Test pagination over the entire requested six-month interval.
+        # If page=1/2/... is the intended cursor, successive pages should
+        # return older timestamp ranges rather than no_data or repeats.
+        page_numbers = {
             "5m": (1, 2, 3, 10, 50, 100, 106),
             "15m": (1, 2, 3, 10, 20, 36),
             "30m": (1, 2, 3, 10, 18),
-        }
-        for page in page_sets[frame]:
-            item = probe(symbol, frame, resolution, None, now_ts, page, "to_only_pagination")
+        }[frame]
+        for page in page_numbers:
+            cases.append(("six_month_range_page", OLD, now_ts, page))
+        for case, start, end, page in cases:
+            item = probe(symbol, frame, resolution, start, end, page, case)
             report["probes"].append(item)
             print(json.dumps(item, sort_keys=True))
             time.sleep(1.05)
     Path("nobitex-history-probe.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-
 
 if __name__ == "__main__":
     main()
