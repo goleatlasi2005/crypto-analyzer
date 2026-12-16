@@ -2,22 +2,59 @@ package com.cryptoanalyzer
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
+import org.json.JSONObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
-private val candleHttpClient = OkHttpClient()
+private val candleHttpClient = okhttp3.OkHttpClient()
 
-internal fun nobitexResolution(interval: String): String = when (interval) {
-    "5m" -> "5"
-    "15m" -> "15"
-    "30m" -> "30"
-    "1h" -> "60"
-    "4h" -> "240"
-    "1d" -> "D"
-    else -> error("تایم‌فریم پشتیبانی نمی‌شود")
+private fun bitpinMarketSymbol(symbol: String): String {
+    val base = symbol.uppercase().replace("/", "").removeSuffix("USDT").removeSuffix("_IRT")
+    return "${base}_USDT"
+}
+
+private fun jsonNumber(item: JSONObject, key: String): Double {
+    val value = item.opt(key) ?: error("فیلد $key در پاسخ Bitpin وجود ندارد")
+    return when (value) {
+        is Number -> value.toDouble()
+        is String -> value.toDoubleOrNull() ?: error("مقدار نامعتبر $key از Bitpin")
+        else -> error("نوع نامعتبر برای $key در پاسخ Bitpin")
+    }
+}
+
+private fun parseBitpinCandles(body: String, symbol: String, interval: String): CandleSeries {
+    val array = JSONArray(body)
+    val intervalMillis = when (interval) {
+        "5m" -> 5 * 60_000L
+        "15m" -> 15 * 60_000L
+        "30m" -> 30 * 60_000L
+        "1h" -> 60 * 60_000L
+        "4h" -> 4 * 60 * 60_000L
+        "1d" -> 24 * 60 * 60_000L
+        else -> error("تایم‌فریم پشتیبانی نمی‌شود")
+    }
+    val candles = (0 until array.length()).map { index ->
+        val item = array.getJSONObject(index)
+        val ts = item.opt("ts")
+        val openTime = when (ts) {
+            is Number -> (ts.toDouble() * 1000.0).toLong()
+            is String -> ((ts.toDoubleOrNull() ?: error("زمان نامعتبر Bitpin")) * 1000.0).toLong()
+            else -> item.optLong("time", 0L).takeIf { it > 0L }
+                ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
+        }
+        Candle(
+            openTime = openTime,
+            open = jsonNumber(item, "open"),
+            high = jsonNumber(item, "high"),
+            low = jsonNumber(item, "low"),
+            close = jsonNumber(item, "close"),
+            volume = jsonNumber(item, "volume"),
+            closeTime = openTime + intervalMillis - 1L
+        )
+    }.sortedBy { it.openTime }
+    return CandleSeries(symbol = symbol.uppercase(), interval = interval, candles = candles)
 }
 
 class CandleRepository {
@@ -50,7 +87,6 @@ class CandleRepository {
                 requestCache.remove(key, existing)
                 continue
             }
-
             val pending = CachedRequest(result = CompletableDeferred())
             if (requestCache.putIfAbsent(key, pending) == null) {
                 try {
@@ -81,32 +117,23 @@ class CandleRepository {
         interval: String,
         limit: Int = 200
     ): CandleSeries = withContext(Dispatchers.IO) {
-
-        val request = Request.Builder()
+        val request = okhttp3.Request.Builder()
             .url(
                 "https://api.binance.com/api/v3/klines" +
-                "?symbol=${symbol.uppercase()}USDT" +
-                "&interval=$interval&limit=$limit"
+                    "?symbol=${symbol.uppercase()}USDT&interval=$interval&limit=$limit"
             )
             .build()
-
         candleHttpClient.newCall(request).execute().use { response ->
-
             if (!response.isSuccessful) {
                 val responseBody = response.body?.string().orEmpty()
                 val apiMessage = runCatching {
-                    org.json.JSONObject(responseBody).optString("msg").takeIf { it.isNotBlank() }
+                    JSONObject(responseBody).optString("msg").takeIf { it.isNotBlank() }
                 }.getOrNull()
                 error("خطای Binance: HTTP ${response.code}${apiMessage?.let { " - $it" } ?: ""}")
             }
-
-            val json = JSONArray(
-                response.body?.string() ?: error("پاسخی دریافت نشد")
-            )
-
+            val json = JSONArray(response.body?.string() ?: error("پاسخی دریافت نشد"))
             val candles = (0 until json.length()).map { index ->
                 val item = json.getJSONArray(index)
-
                 Candle(
                     openTime = item.getLong(0),
                     open = item.getString(1).toDouble(),
@@ -117,106 +144,47 @@ class CandleRepository {
                     closeTime = item.getLong(6)
                 )
             }
-
-            CandleSeries(
-                symbol = symbol.uppercase(),
-                interval = interval,
-                candles = candles
-            )
+            CandleSeries(symbol = symbol.uppercase(), interval = interval, candles = candles)
         }
     }
 
-    suspend fun getNobitexCandles(
+    suspend fun getBitpinCandles(
         symbol: String,
         interval: String,
         limit: Int = 200,
         forceRefresh: Boolean = false
-    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
-        fetchNobitexCandles(symbol, interval, limit)
+    ): CandleSeries = cached("bitpin:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
+        fetchBitpinCandles(symbol, interval, limit)
     }
 
-    private suspend fun fetchNobitexCandles(
+    private suspend fun fetchBitpinCandles(
         symbol: String,
         interval: String,
         limit: Int
     ): CandleSeries = withContext(Dispatchers.IO) {
-
-        val resolution = nobitexResolution(interval)
-        val resolutionMinutes = when (interval) {
-            "5m" -> 5L
-            "15m" -> 15L
-            "30m" -> 30L
-            "1h" -> 60L
-            "4h" -> 240L
-            "1d" -> 1_440L
-            else -> error("تایم‌فریم پشتیبانی نمی‌شود")
-        }
-
-        val end = System.currentTimeMillis() / 1000
-        val start = end - resolutionMinutes * 60L * limit
-
-        val request = Request.Builder()
-            .url(
-                "https://apiv2.nobitex.ir/market/udf/history" +
-                "?symbol=${symbol.uppercase()}USDT" +
-                "&resolution=$resolution" +
-                "&from=$start&to=$end"
-            )
+        val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
+            ?: error("تایم‌فریم پشتیبانی نمی‌شود")
+        val end = System.currentTimeMillis() / 1000L
+        val start = end - (intervalMillis / 1000L) * limit
+        val url = "https://api.bitpin.org/api/v1/mkt/candles/".toHttpUrl().newBuilder()
+            .addQueryParameter("symbol", bitpinMarketSymbol(symbol))
+            .addQueryParameter("res", interval)
+            .addQueryParameter("from", start.toString())
+            .addQueryParameter("to", end.toString())
             .build()
-
+        val request = okhttp3.Request.Builder().url(url).header("Accept", "application/json").build()
         candleHttpClient.newCall(request).execute().use { response ->
-
-            if (!response.isSuccessful) {
-                error("خطای Nobitex: ${response.code}")
-            }
-
-            val json = org.json.JSONObject(
-                response.body?.string() ?: error("پاسخی دریافت نشد")
-            )
-
-            val apiStatus = json.optString("s")
-            if (apiStatus != "ok") {
-                val apiMessage = json.optString("errmsg").takeIf { it.isNotBlank() }
-                error(
-                    "خطای داده Nobitex: وضعیت $apiStatus" +
-                        (apiMessage?.let { " - $it" } ?: "")
-                )
-            }
-
-            val times = json.getJSONArray("t")
-            if (times.length() == 0) {
-                error("Nobitex پاسخ موفق داد اما هیچ کندلی برای $interval برنگرداند.")
-            }
-            val opens = json.getJSONArray("o")
-            val highs = json.getJSONArray("h")
-            val lows = json.getJSONArray("l")
-            val closes = json.getJSONArray("c")
-            val volumes = json.getJSONArray("v")
-
-            val candles = (0 until times.length()).map { index ->
-                val openTime = times.getLong(index) * 1000L
-
-                Candle(
-                    openTime = openTime,
-                    open = opens.getDouble(index),
-                    high = highs.getDouble(index),
-                    low = lows.getDouble(index),
-                    close = closes.getDouble(index),
-                    volume = volumes.getDouble(index),
-                    closeTime = openTime + resolutionMinutes * 60_000L - 1
-                )
-            }
-
-            CandleSeries(
-                symbol = symbol.uppercase(),
-                interval = interval,
-                candles = candles
+            if (!response.isSuccessful) error("خطای Bitpin: HTTP ${response.code}")
+            parseBitpinCandles(
+                response.body?.string() ?: error("پاسخ خالی از Bitpin"),
+                symbol,
+                interval
             )
         }
     }
+
     companion object {
         private const val CACHE_TTL_MS = 15_000L
         private val requestCache = ConcurrentHashMap<String, CachedRequest>()
     }
 }
-
