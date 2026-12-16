@@ -29,14 +29,15 @@ def request(url: str, method: str = "GET") -> dict:
     )
     try:
         with urllib.request.urlopen(req, timeout=20) as response:
-            body = response.read(4096) if method != "HEAD" else b""
+            body = response.read(1_000_000) if method != "HEAD" else b""
             result = {
                 "http_status": response.status,
                 "content_type": response.headers.get("Content-Type"),
                 "body_preview": body.decode("utf-8", errors="replace")[:500] if body else "",
+                "body_text": body.decode("utf-8", errors="replace") if body else "",
             }
     except urllib.error.HTTPError as exc:
-        body = exc.read(4096)
+        body = exc.read(1_000_000)
         result = {
             "http_status": exc.code,
             "reason": str(exc.reason),
@@ -79,16 +80,17 @@ def main() -> None:
                 ("historical_2026_06_16_5m_klines", historical_url),
             ):
                 result = request(url)
-                preview = result.get("body_preview", "")
+                body_text = result.pop("body_text", "")
                 if result.get("http_status") == 200:
                     try:
-                        rows = json.loads(preview)
-                        result["row_count_in_preview"] = len(rows) if isinstance(rows, list) else None
-                        if isinstance(rows, list) and rows:
-                            result["first_open_time_ms"] = rows[0][0]
-                            result["last_open_time_ms"] = rows[-1][0]
-                    except Exception:
-                        result["json_parse"] = "preview was not complete/valid JSON"
+                        payload = json.loads(body_text)
+                        if isinstance(payload, list):
+                            result["candle_count"] = len(payload)
+                            if payload:
+                                result["first_open_time_ms"] = payload[0][0]
+                                result["last_open_time_ms"] = payload[-1][0]
+                    except Exception as exc:
+                        result["json_parse_error"] = f"{type(exc).__name__}: {exc}"
                 report["results"].append({
                     "host": host, "symbol": symbol, "case": label, "url": url,
                     **result,
