@@ -7,6 +7,12 @@ on:
     paths:
       - "tools/historical_export/compare_bitpin_hosts.py"
       - ".github/workflows/bitpin-host-compare.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "tools/historical_export/compare_bitpin_hosts.py"
+      - ".github/workflows/bitpin-host-compare.yml"
   workflow_dispatch:
 
 jobs:
