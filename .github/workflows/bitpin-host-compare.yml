@@ -1,0 +1,24 @@
+name: Compare Bitpin API hosts
+
+on:
+  push:
+    branches:
+      - replace-nobitex-with-bitpin
+    paths:
+      - "tools/historical_export/compare_bitpin_hosts.py"
+      - ".github/workflows/bitpin-host-compare.yml"
+  workflow_dispatch:
+
+jobs:
+  compare-hosts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Compare identical Bitpin requests
+        run: python tools/historical_export/compare_bitpin_hosts.py
+      - name: Upload comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitpin-host-comparison
+          path: bitpin-host-comparison.json
