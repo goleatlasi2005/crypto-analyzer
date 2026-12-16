@@ -121,11 +121,39 @@ fun HistoricalImportPanel() {
             }
 
             result?.let { completed ->
+                val status = when {
+                    completed.successfulSeries == 0 -> "دریافت ناموفق"
+                    completed.failedSeries > 0 -> "دریافت ناقص"
+                    else -> "همه درخواست‌ها با موفقیت پایان یافتند"
+                }
+                val statusColor = when {
+                    completed.successfulSeries == 0 -> Color(0xFFFCA5A5)
+                    completed.failedSeries > 0 -> Color(0xFFFBBF24)
+                    else -> Color(0xFF86EFAC)
+                }
                 Text(
-                    "پایان دریافت: ${completed.successfulSeries} موفق، ${completed.failedSeries} ناموفق",
-                    color = if (completed.failedSeries == 0) Color(0xFF86EFAC) else Color(0xFFFBBF24),
+                    status,
+                    color = statusColor,
                     fontWeight = FontWeight.Bold
                 )
+                Text(
+                    "نتیجه درخواست‌ها: ${completed.successfulSeries} موفق از ${completed.successfulSeries + completed.failedSeries} مجموعه؛ ${completed.failedSeries} ناموفق",
+                    color = Color.White,
+                    fontSize = 13.sp
+                )
+                if (completed.failedSeries == 0) {
+                    Text(
+                        "این وضعیت فقط موفقیت دریافت را نشان می‌دهد و به‌تنهایی تأیید مستقل صحت یا پیوستگی داده‌ها نیست.",
+                        color = Color(0xFFFBBF24),
+                        fontSize = 12.sp
+                    )
+                } else {
+                    Text(
+                        "مجموعه‌های ناموفق در فهرست زیر مشخص شده‌اند؛ دریافت ناقص نباید کامل تلقی شود.",
+                        color = Color(0xFFFBBF24),
+                        fontSize = 12.sp
+                    )
+                }
                 Text(
                     "تعداد کل کندل‌های معتبر: ${completed.totalCandles}",
                     color = Color.White,
