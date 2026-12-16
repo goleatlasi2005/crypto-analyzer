@@ -13,6 +13,8 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.AtomicMoveNotSupportedException
 import java.util.concurrent.TimeUnit
 
+private const val BITPIN_API_BASE_URL = "https://api.bitpin.ir"
+
 enum class HistoricalExchange { BINANCE, BITPIN }
 
 data class HistoricalCandleRequest(
@@ -157,7 +159,7 @@ class HistoricalCandleRepository(
             request.endTimeExclusiveMillis,
             cursorMillis + interval * limit
         )
-        val url = "https://api.bitpin.org/api/v1/mkt/candles/".toHttpUrl().newBuilder()
+        val url = "$BITPIN_API_BASE_URL/api/v1/mkt/candles/".toHttpUrl().newBuilder()
             .addQueryParameter("symbol", bitpinMarketSymbol(request.symbol))
             .addQueryParameter("res", bitpinResolution(request.timeframe))
             .addQueryParameter("from", (cursorMillis / 1000L).toString())
@@ -167,14 +169,7 @@ class HistoricalCandleRepository(
         val array = JSONArray(body)
         return (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
-            val timestamp = item.opt("ts")
-            val openTime = when (timestamp) {
-                is Number -> (timestamp.toDouble() * 1000.0).toLong()
-                is String -> ((timestamp.toDoubleOrNull()
-                    ?: error("زمان کندل نامعتبر از Bitpin")) * 1000.0).toLong()
-                else -> item.optLong("time", 0L).takeIf { it > 0L }
-                    ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
-            }
+            val openTime = bitpinOpenTimeMillis(item, request.timeframe)
             Candle(
                 openTime = openTime,
                 open = jsonNumber(item, "open"),
