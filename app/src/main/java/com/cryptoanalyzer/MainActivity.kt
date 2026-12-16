@@ -53,6 +53,15 @@ class MainActivity : ComponentActivity() {
         }
         setContent { CryptoAnalyzerApp() }
     }
+
+    override fun onDestroy() {
+        // Pressing Back to leave the app ends the monitoring session. Going
+        // Home does not finish the activity, so background monitoring remains.
+        if (isFinishing && !isChangingConfigurations) {
+            stopService(Intent(this, AnalysisRefreshService::class.java))
+        }
+        super.onDestroy()
+    }
 }
 
 private data class MarketTicker(
