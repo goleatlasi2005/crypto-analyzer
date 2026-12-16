@@ -98,9 +98,24 @@ private suspend fun fetchBitpin(): Map<String, MarketTicker> =
                     return 0.0
                 }
                 val price = number("price", "last", "last_price")
-                val changePercent = number("percentage", "change_percent", "price_change_percent")
+                val explicitPercent = listOf("percentage", "change_percent", "price_change_percent")
+                    .firstNotNullOfOrNull { key ->
+                        val value = item.opt(key)
+                        when (value) {
+                            is Number -> value.toDouble()
+                            is String -> value.toDoubleOrNull()
+                            else -> null
+                        }
+                    }
+                // Bitpin's raw public ticker contract exposes daily_change_price (absolute),
+                // not necessarily a percentage. Convert it using the previous 24h price.
+                val dailyChangePrice = number("daily_change_price")
+                val previousPrice = price - dailyChangePrice
+                val changePercent = explicitPercent
+                    ?: if (previousPrice > 0.0) dailyChangePrice / previousPrice * 100.0 else 0.0
                 val high = number("high", "high_price")
                 val low = number("low", "low_price")
+                // The raw ticker endpoint may omit volume; zero means unavailable, not zero trading.
                 val volume = number("base_volume", "volume", "volume_base")
                 if (price > 0.0) {
                     result[coin] = MarketTicker(price, changePercent, high, low, volume)
@@ -152,7 +167,9 @@ private fun ExchangeCard(
                     Text("تغییر ۲۴ ساعته: ${String.format(Locale.US, "%+.2f%%", data.change)}", color = if (data.change >= 0) Color(0xFF4ADE80) else Color(0xFFF87171))
                     Text("بیشترین قیمت: $${formatNumber(data.high)}", color = Color.LightGray)
                     Text("کمترین قیمت: $${formatNumber(data.low)}", color = Color.LightGray)
-                    Text("حجم: ${formatNumber(data.volume)} $coin", color = Color.LightGray)
+                    if (data.volume > 0.0) {
+                        Text("حجم: ${formatNumber(data.volume)} $coin", color = Color.LightGray)
+                    }
                     Text("آخرین به‌روزرسانی: $updatedAt", color = Color(0xFFD8B4FE), fontSize = 12.sp)
                 } else {
                     Text(error ?: "در حال دریافت اطلاعات...", color = if (error != null) Color(0xFFF87171) else Color.LightGray)
