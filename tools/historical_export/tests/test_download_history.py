@@ -19,6 +19,24 @@ class HistoryExportTests(unittest.TestCase):
         self.assertEqual(start, windows[0][0])
         self.assertEqual(end, windows[-1][1])
 
+    def test_five_minute_windows_are_ten_days(self):
+        start = 1_800_000_000_000
+        end = start + 31 * 86_400_000
+        windows = list(module.chunks(start, end, module.FRAMES["5m"][2]))
+        self.assertEqual([10, 10, 10, 1], [(b - a) // 86_400_000 for a, b in windows])
+        self.assertEqual(start, windows[0][0])
+        self.assertEqual(end, windows[-1][1])
+
+    def test_fifteen_and_thirty_minute_windows_are_fourteen_days(self):
+        start = 1_800_000_000_000
+        end = start + 31 * 86_400_000
+        for frame in ("15m", "30m"):
+            with self.subTest(frame=frame):
+                windows = list(module.chunks(start, end, module.FRAMES[frame][2]))
+                self.assertEqual([14, 14, 3], [(b - a) // 86_400_000 for a, b in windows])
+                self.assertEqual(start, windows[0][0])
+                self.assertEqual(end, windows[-1][1])
+
     def test_month_windows_follow_calendar_boundaries(self):
         start = int(datetime(2026, 1, 15, tzinfo=timezone.utc).timestamp() * 1000)
         end = int(datetime(2026, 4, 15, tzinfo=timezone.utc).timestamp() * 1000)
