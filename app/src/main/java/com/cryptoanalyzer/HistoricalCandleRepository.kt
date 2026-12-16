@@ -157,7 +157,7 @@ class HistoricalCandleRepository(
             request.endTimeExclusiveMillis,
             cursorMillis + interval * limit
         )
-        val url = "https://api.bitpin.org/api/v1/mkt/candles/".toHttpUrl().newBuilder()
+        val url = BITPIN_API_BASE_URL + "/api/v1/mkt/candles/".toHttpUrl().newBuilder()
             .addQueryParameter("symbol", bitpinMarketSymbol(request.symbol))
             .addQueryParameter("res", bitpinResolution(request.timeframe))
             .addQueryParameter("from", (cursorMillis / 1000L).toString())
@@ -172,8 +172,11 @@ class HistoricalCandleRepository(
                 is Number -> (timestamp.toDouble() * 1000.0).toLong()
                 is String -> ((timestamp.toDoubleOrNull()
                     ?: error("زمان کندل نامعتبر از Bitpin")) * 1000.0).toLong()
-                else -> item.optLong("time", 0L).takeIf { it > 0L }
-                    ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
+                else -> {
+                    if (request.timeframe == "1d") error("فیلد ts برای کندل روزانه Bitpin الزامی است")
+                    item.optLong("time", 0L).takeIf { it > 0L }
+                        ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
+                }
             }
             Candle(
                 openTime = openTime,
