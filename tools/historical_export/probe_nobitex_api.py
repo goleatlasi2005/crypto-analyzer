@@ -15,10 +15,10 @@ RECENT = int(datetime(2026, 12, 9, tzinfo=timezone.utc).timestamp())
 
 
 def probe(symbol, frame, resolution, start, end, page, case):
-    query = urllib.parse.urlencode({
-        "symbol": symbol, "resolution": resolution,
-        "from": start, "to": end, "page": page,
-    })
+    params = {"symbol": symbol, "resolution": resolution, "to": end, "page": page}
+    if start is not None:
+        params["from"] = start
+    query = urllib.parse.urlencode(params)
     request = urllib.request.Request(
         URL + "?" + query,
         headers={"Accept": "application/json", "User-Agent": "TraderBot/HistoryDiagnostic"},
@@ -64,6 +64,20 @@ def main():
                 report["probes"].append(item)
                 print(json.dumps(item, sort_keys=True))
                 time.sleep(1.05)
+
+        # Verify the documented older-page mode with only "to" (no "from").
+        # Probe representative page numbers up to the six-month page estimate.
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        page_sets = {
+            "5m": (1, 2, 3, 10, 50, 100, 106),
+            "15m": (1, 2, 3, 10, 20, 36),
+            "30m": (1, 2, 3, 10, 18),
+        }
+        for page in page_sets[frame]:
+            item = probe(symbol, frame, resolution, None, now_ts, page, "to_only_pagination")
+            report["probes"].append(item)
+            print(json.dumps(item, sort_keys=True))
+            time.sleep(1.05)
     Path("nobitex-history-probe.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
