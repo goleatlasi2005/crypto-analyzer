@@ -14,7 +14,7 @@ internal fun timeframeDurationMillis(timeframe: String): Long = when (timeframe)
 
 /**
  * Schedules a refresh five seconds after the next UTC candle boundary.
- * Binance and Nobitex candle timestamps are epoch based, so this stays aligned
+ * Binance and Bitpin candle timestamps are epoch based, so this stays aligned
  * with the exchange candle clock regardless of the device's display timezone.
  */
 internal fun nextTimeframeRefreshDelayMillis(
