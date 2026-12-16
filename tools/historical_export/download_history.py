@@ -16,59 +16,66 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from collections import Counter
-from datetime import date, datetime, time as dtime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timezone
 from pathlib import Path
 
 SYMBOLS = ("BTCUSDT", "ETHUSDT")
 FRAMES = {
     "5m": (300_000, "5", 14),
-    "15m": (900_000, "15", 31),
-    "30m": (1_800_000, "30", 31),
-    "1h": (3_600_000, "60", 31),
-    "4h": (14_400_000, "240", 31),
-    "1d": (86_400_000, "D", 31),
+    "15m": (900_000, "15", 0),
+    "30m": (1_800_000, "30", 0),
+    "1h": (3_600_000, "60", 0),
+    "4h": (14_400_000, "240", 0),
+    "1d": (86_400_000, "D", 0),
 }
 BINANCE_LIMIT = 1000
 NOBITEX_LIMIT = 500
 USER_AGENT = "CryptoAnalyzerHistoricalExport/1.0"
 
 
-def subtract_months(day: date, months: int) -> date:
-    index = day.year * 12 + day.month - 1 - months
+def shift_month(day: date, months: int) -> date:
+    index = day.year * 12 + day.month - 1 + months
     year, month0 = divmod(index, 12)
     month = month0 + 1
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
+def subtract_months(day: date, months: int) -> date:
+    return shift_month(day, -months)
+
+
 def chunks(start_ms: int, end_ms: int, days: int):
-    step = days * 86_400_000
     cursor = start_ms
     while cursor < end_ms:
-        stop = min(cursor + step, end_ms)
+        current = datetime.fromtimestamp(cursor / 1000, timezone.utc)
+        if days:
+            stop = min(cursor + days * 86_400_000, end_ms)
+        else:
+            next_day = shift_month(current.date(), 1)
+            next_dt = datetime.combine(next_day, current.timetz())
+            stop = min(int(next_dt.timestamp() * 1000), end_ms)
+        if stop <= cursor:
+            raise RuntimeError("Date chunking did not advance")
         yield cursor, stop
         cursor = stop
 
 
 def http_json(url: str):
-    last_error = None
     for attempt in range(5):
         req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=35) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            last_error = exc
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
                 raise RuntimeError(f"HTTP {exc.code}: {url}") from exc
             retry = exc.headers.get("Retry-After")
             time.sleep(min(float(retry) if retry and retry.isdigit() else 2 ** attempt, 30))
         except (urllib.error.URLError, TimeoutError) as exc:
-            last_error = exc
             if attempt == 4:
                 raise RuntimeError(f"Network error: {exc}") from exc
             time.sleep(min(2 ** attempt, 30))
-    raise RuntimeError(str(last_error))
+    raise RuntimeError("Network retries exhausted")
 
 
 def fetch_binance(symbol: str, frame: str, start: int, end: int):
@@ -153,9 +160,7 @@ def audit_and_write(rows, interval, start, end, output: Path, now_ms: int):
             unfinished += 1
         else:
             valid.append(r)
-    by_time = {}
-    for row in valid:
-        by_time[row[0]] = row
+    by_time = {row[0]: row for row in valid}
     ordered = [by_time[k] for k in sorted(by_time)]
     duplicates = len(valid) - len(ordered)
     missing = irregular = 0
@@ -210,7 +215,7 @@ def main():
         "notes": [
             "All timestamps are UTC milliseconds.",
             "5m data is partitioned into 14-day logical windows; all API pages are fetched.",
-            "Other timeframes are partitioned into calendar-sized windows; API pagination remains enabled.",
+            "Other timeframes are partitioned into calendar-month windows; API pagination remains enabled.",
             "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
             "A series with an API error is marked failed; the report never treats it as complete."
         ],
@@ -225,7 +230,6 @@ def main():
                 print(f"[{done}/{total}] {exchange} {symbol} {frame}", flush=True)
                 all_rows = []
                 pages = 0
-                errors = []
                 try:
                     for part_start, part_end in chunks(start_ms, end_ms, window_days):
                         if exchange == "binance":
@@ -238,8 +242,9 @@ def main():
                     metrics = audit_and_write(all_rows, interval, start_ms, end_ms,
                                                work / filename, now_ms)
                     status = "success"
+                    errors = []
                 except Exception as exc:
-                    errors.append(str(exc))
+                    errors = [str(exc)]
                     filename = None
                     metrics = {}
                     status = "failed"
