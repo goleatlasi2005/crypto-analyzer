@@ -3,7 +3,6 @@ package com.cryptoanalyzer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
-import android.content.Context
 
 data class ExchangeAnalysis(
     val exchange: String,
