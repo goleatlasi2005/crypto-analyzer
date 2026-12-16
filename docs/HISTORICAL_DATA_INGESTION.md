@@ -12,7 +12,7 @@ that six months always equals 180 days. The end timestamp is exclusive.
 HistoricalHistoryImporter runs the full 24-series plan: two exchanges × BTC/ETH × six
 timeframes. It reports per-series success/failure and page progress, and writes each
 successful series as soon as it finishes so a later failure does not erase earlier
-datasets. Keep Binance and Nobitex datasets separate. Supported symbols are BTC and
+datasets. Keep Binance and Bitpin datasets separate. Supported symbols are BTC and
 ETH (normalized to BTCUSDT and ETHUSDT); supported intervals are 5m, 15m, 30m, 1h,
 4h, and 1d.
 
@@ -22,19 +22,19 @@ ETH (normalized to BTCUSDT and ETHUSDT); supported intervals are 5m, 15m, 30m, 1
   starts one interval after the last returned candle's open time. The official API
   documents chronological results and time-window pagination:
   https://developers.binance.com/en/docs/products/spot/rest-api
-- Nobitex UDF history uses Unix seconds, a resolution string, and page; the
-  documented response limit is 500 candles per page:
-  https://github.com/nobitex/docs-api/blob/master/source/includes/_market_data.md
+- Bitpin candles API uses Unix seconds, a resolution string, and page; the
+  documented response limit is 10,000 candles per page:
+  https://github.com/Bitpin/docs-api/blob/master/source/includes/_market_data.md
 - Requests are sequential and paced. HTTP 429 and server errors use bounded retries
   and backoff. Other HTTP errors fail the import rather than being silently skipped.
-- A repeated Nobitex page stops the import with an error so a pagination loop cannot
+- A repeated Bitpin page stops the import with an error so a pagination loop cannot
   silently create a false dataset.
 
 ## Time and market-session handling
 
 Crypto markets are generally continuous; the importer does not invent a daily close
 or apply stock-market opening/closing hours. It preserves exchange candle open times
-as UTC Unix milliseconds. Nobitex timestamps arrive in Unix seconds and are converted
+as UTC Unix milliseconds. Bitpin timestamps arrive in Unix seconds and are converted
 to milliseconds. A candle is included only when its close time is earlier than the
 current clock and its open time is inside the requested half-open range.
 
