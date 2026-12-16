@@ -101,23 +101,52 @@ fun AnalysisScreen(symbol: String) {
     }
 
     LaunchedEffect(symbol) {
-        loadAnalysis()
+        // Finish the initial history load first so each exchange's real candle
+        // timestamp alignment can drive its own automatic refresh clock.
+        loading = true
+        errorMessage = null
+        try {
+            multiResults = multiRepository.analyze(symbol, forceRefresh = false)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
+        } finally {
+            loading = false
+        }
+
         coroutineScope {
-            MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { frame ->
-                launch {
-                    while (isActive) {
-                        delay(nextTimeframeRefreshDelayMillis(frame, System.currentTimeMillis()))
-                        try {
-                            val updated = multiRepository.analyzeTimeframe(
-                                symbol = symbol,
-                                timeframe = frame,
-                                forceRefresh = true
+            listOf("Binance", "Nobitex").forEach { exchange ->
+                MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { frame ->
+                    launch {
+                        while (isActive) {
+                            val lastCandleOpen = multiResults
+                                .firstOrNull { it.exchange == exchange }
+                                ?.timeframeSignals
+                                ?.firstOrNull { it.timeframe == frame }
+                                ?.candles
+                                ?.lastOrNull()
+                                ?.openTime
+                            delay(
+                                nextTimeframeRefreshDelayMillis(
+                                    frame,
+                                    System.currentTimeMillis(),
+                                    lastCandleOpen
+                                )
                             )
-                            multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            errorMessage = error.message ?: "خطا در به‌روزرسانی $frame"
+                            try {
+                                // Refresh only the exchange whose candle boundary just closed.
+                                val updated = multiRepository.analyzeExchangeTimeframe(
+                                    symbol = symbol,
+                                    timeframe = frame,
+                                    exchange = exchange,
+                                    forceRefresh = true
+                                )
+                                multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                errorMessage = error.message ?: "خطا در به‌روزرسانی $exchange $frame"
+                            }
                         }
                     }
                 }

@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -167,26 +169,32 @@ fun CryptoAnalyzerApp() {
 
     LaunchedEffect(selectedCoin, manualRefresh) {
         while (true) {
-            try {
-                binance = fetchBinance("${selectedCoin}USDT")
-                binanceError = null
-            } catch (e: Exception) {
-                binanceError = e.message ?: "خطا در دریافت Binance"
+            // Query both public ticker endpoints concurrently on a 20-second cadence.
+            val (binanceResult, nobitexResult) = coroutineScope {
+                val binanceRequest = async { runCatching { fetchBinance("${selectedCoin}USDT") } }
+                val nobitexRequest = async { runCatching { fetchNobitex()[selectedCoin] } }
+                binanceRequest.await() to nobitexRequest.await()
             }
 
-            try {
-                val all = fetchNobitex()
-                nobitex = all[selectedCoin]
+            binanceResult.onSuccess {
+                binance = it
+                binanceError = null
+            }.onFailure {
+                binanceError = it.message ?: "خطا در دریافت Binance"
+            }
+
+            nobitexResult.onSuccess {
+                nobitex = it
                 nobitexError = null
-            } catch (e: Exception) {
-                nobitexError = e.message ?: "خطا در دریافت Nobitex"
+            }.onFailure {
+                nobitexError = it.message ?: "خطا در دریافت Nobitex"
             }
 
             updatedAt = SimpleDateFormat(
                 "HH:mm:ss", Locale.getDefault()
             ).format(Date())
 
-            delay(15_000)
+            delay(20_000)
         }
     }
 

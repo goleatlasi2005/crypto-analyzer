@@ -87,6 +87,31 @@ class MultiTimeframeAnalysisRepository(
         return TimeframeGroupAnalysis(groupTimeframes, finalType, normalizedScore, agreement, reference)
     }
 
+    suspend fun analyzeExchangeTimeframe(
+        symbol: String,
+        timeframe: String,
+        exchange: String,
+        forceRefresh: Boolean = false
+    ): List<ExchangeMultiTimeframeAnalysis> {
+        require(timeframe in supportedTimeframes) { "تایم‌فریم پشتیبانی نمی‌شود: $timeframe" }
+        val result = analysisRepository.analyzeExchange(symbol, timeframe, exchange, forceRefresh)
+        return listOf(
+            buildExchangeResult(
+                result.exchange,
+                symbol,
+                listOf(
+                    TimeframeSignal(
+                        timeframe = timeframe,
+                        signal = result.signal,
+                        error = result.error,
+                        lastCandleTime = result.lastCandleTime,
+                        candles = result.candles
+                    )
+                )
+            )
+        )
+    }
+
     suspend fun analyzeTimeframe(
         symbol: String,
         timeframe: String,

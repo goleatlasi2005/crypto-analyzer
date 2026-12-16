@@ -37,6 +37,20 @@ class AnalysisRepository(
         listOf(binanceTask.await(), nobitexTask.await())
     }
 
+    suspend fun analyzeExchange(
+        symbol: String,
+        timeframe: String,
+        exchange: String,
+        forceRefresh: Boolean = false
+    ): ExchangeAnalysis = when (exchange) {
+        "Binance" -> fetchExchange("Binance", symbol, timeframe) {
+            // Keep Binance's existing candle request and 200-candle behavior intact.
+            candleRepository.getBinanceCandles(symbol, timeframe, 200, forceRefresh)
+        }
+        "Nobitex" -> fetchNobitex(symbol, timeframe, forceRefresh)
+        else -> error("صرافی پشتیبانی نمی‌شود: $exchange")
+    }
+
     private suspend fun fetchNobitex(
         symbol: String,
         timeframe: String,
