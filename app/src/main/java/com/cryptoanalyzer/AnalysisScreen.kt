@@ -7,15 +7,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -28,7 +30,8 @@ private val analysisPurple = Color(0xFFB68CFF)
 fun AnalysisScreen(symbol: String) {
 
     val scope = rememberCoroutineScope()
-    val multiRepository = remember { MultiTimeframeAnalysisRepository() }
+    val appContext = LocalContext.current.applicationContext
+    val multiRepository = remember(appContext) { MultiTimeframeAnalysisRepository(appContext) }
 
     var timeframe by remember { mutableStateOf("1h") }
     var supportTimeframe by remember { mutableStateOf("5m") }
@@ -99,28 +102,33 @@ fun AnalysisScreen(symbol: String) {
     }
 
     LaunchedEffect(symbol) {
-        loadAnalysis()
-        coroutineScope {
-            MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { frame ->
-                launch {
-                    while (isActive) {
-                        delay(nextTimeframeRefreshDelayMillis(frame, System.currentTimeMillis()))
+        loadAnalysis(forceRefresh = false)
+    }
+
+    DisposableEffect(appContext, symbol) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                if (intent?.action == AnalysisRefreshService.ACTION_ANALYSIS_UPDATED &&
+                    intent.getStringExtra(AnalysisRefreshService.EXTRA_SYMBOL) == symbol
+                ) {
+                    scope.launch {
                         try {
-                            val updated = multiRepository.analyzeTimeframe(
-                                symbol = symbol,
-                                timeframe = frame,
-                                forceRefresh = true
-                            )
-                            multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
-                        } catch (error: CancellationException) {
-                            throw error
+                            multiResults = multiRepository.analyze(symbol, forceRefresh = false)
                         } catch (error: Exception) {
-                            errorMessage = error.message ?: "خطا در به‌روزرسانی $frame"
+                            if (error is CancellationException) throw error
+                            errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
                         }
                     }
                 }
             }
         }
+        ContextCompat.registerReceiver(
+            appContext,
+            receiver,
+            IntentFilter(AnalysisRefreshService.ACTION_ANALYSIS_UPDATED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { appContext.unregisterReceiver(receiver) }
     }
 
     LaunchedEffect(multiResults, timeframe, supportTimeframe) {

@@ -9,10 +9,12 @@ Use HistoricalDateRange.lastSixCalendarMonths() to create the requested interval
 The range is calculated in UTC by subtracting six calendar months, not by assuming
 that six months always equals 180 days. The end timestamp is exclusive.
 
-HistoricalHistoryImporter runs the full 24-series plan: two exchanges × BTC/ETH × six
-timeframes. It reports per-series success/failure and page progress, and writes each
-successful series as soon as it finishes so a later failure does not erase earlier
-datasets. Keep Binance and Nobitex datasets separate. Supported symbols are BTC and
+HistoricalHistoryImporter runs the BTC/ETH × six-timeframe plan for Binance and Nobitex.
+Binance retains six months for all six timeframes. Nobitex uses one week for 5m, 15m,
+and 30m, and six calendar months for 1h, 4h, and 1d. It reports per-series
+success/failure and page progress, and writes each successful series as soon as it
+finishes so a later failure does not erase earlier datasets. Keep Binance and Nobitex
+datasets separate. Supported symbols are BTC and
 ETH (normalized to BTCUSDT and ETHUSDT); supported intervals are 5m, 15m, 30m, 1h,
 4h, and 1d.
 
@@ -42,7 +44,9 @@ There is no synthetic candle insertion. Missing intervals, irregular timestamp g
 duplicates, malformed OHLCV rows, and unfinished candles are counted in
 HistoricalDataQuality. Gaps are retained as gaps for downstream evaluation.
 The daily candle's exchange-provided timestamp is preserved; it is not shifted to the
-device's local timezone or to European daylight-saving time.
+device's local timezone or to European daylight-saving time. Live analysis uses these
+same timeframe-specific lookback ranges for Nobitex. Binance's existing live request
+and its 200-candle limit are unchanged.
 
 ## Storage
 

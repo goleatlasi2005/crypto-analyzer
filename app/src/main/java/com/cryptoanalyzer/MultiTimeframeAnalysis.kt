@@ -1,5 +1,6 @@
 package com.cryptoanalyzer
 
+import android.content.Context
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
@@ -32,6 +33,12 @@ data class ExchangeMultiTimeframeAnalysis(
 class MultiTimeframeAnalysisRepository(
     private val analysisRepository: AnalysisRepository = AnalysisRepository()
 ) {
+    constructor(context: Context) : this(
+        AnalysisRepository(
+            nobitexCache = NobitexAnalysisCache(context.applicationContext, "nobitex"),
+            binanceCache = NobitexAnalysisCache(context.applicationContext, "binance")
+        )
+    )
     companion object {
         internal val supportedTimeframes = listOf("5m", "15m", "30m", "1h", "4h", "1d")
         internal val shortTermTimeframes = listOf("5m", "15m", "30m")
@@ -81,6 +88,31 @@ class MultiTimeframeAnalysisRepository(
         }
 
         return TimeframeGroupAnalysis(groupTimeframes, finalType, normalizedScore, agreement, reference)
+    }
+
+    suspend fun analyzeExchangeTimeframe(
+        symbol: String,
+        timeframe: String,
+        exchange: String,
+        forceRefresh: Boolean = false
+    ): List<ExchangeMultiTimeframeAnalysis> {
+        require(timeframe in supportedTimeframes) { "تایم‌فریم پشتیبانی نمی‌شود: $timeframe" }
+        val result = analysisRepository.analyzeExchange(symbol, timeframe, exchange, forceRefresh)
+        return listOf(
+            buildExchangeResult(
+                result.exchange,
+                symbol,
+                listOf(
+                    TimeframeSignal(
+                        timeframe = timeframe,
+                        signal = result.signal,
+                        error = result.error,
+                        lastCandleTime = result.lastCandleTime,
+                        candles = result.candles
+                    )
+                )
+            )
+        )
     }
 
     suspend fun analyzeTimeframe(

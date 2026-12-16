@@ -100,6 +100,17 @@ class HistoryExportTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "outside the requested time slice"):
                 module.fetch_nobitex("BTCUSDT", "5m", start, start + interval)
 
+    def test_nobitex_history_ranges_are_timeframe_specific_and_binance_is_unchanged(self):
+        day = 86_400_000
+        start = 0
+        end = 20 * day
+        for frame in ("5m", "15m", "30m"):
+            self.assertEqual((end - 7 * day, end), module.series_history_range("nobitex", frame, start, end))
+        for frame in ("1h", "4h", "1d"):
+            self.assertEqual((start, end), module.series_history_range("nobitex", frame, start, end))
+        for frame in module.FRAMES:
+            self.assertEqual((start, end), module.series_history_range("binance", frame, start, end))
+
     def test_low_historical_coverage_is_a_failure(self):
         with self.assertRaisesRegex(RuntimeError, "only 3.61%"):
             module.require_minimum_coverage({"coverage_percent": 3.61})

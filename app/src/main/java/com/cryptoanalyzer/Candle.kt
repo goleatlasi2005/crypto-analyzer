@@ -10,9 +10,19 @@ data class Candle(
     val closeTime: Long
 )
 
+data class CandleSeriesQuality(
+    val rawCandlesReceived: Int = 0,
+    val duplicateCandlesRemoved: Int = 0,
+    val invalidCandlesRemoved: Int = 0,
+    val outOfRangeCandlesRemoved: Int = 0,
+    val missingIntervals: Int = 0,
+    val irregularGaps: Int = 0
+)
+
 data class CandleSeries(
     val symbol: String,
     val interval: String,
-    val candles: List<Candle>
+    val candles: List<Candle>,
+    val quality: CandleSeriesQuality = CandleSeriesQuality()
 )
 

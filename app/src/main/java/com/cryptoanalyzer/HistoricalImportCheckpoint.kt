@@ -27,7 +27,7 @@ internal class HistoricalImportCheckpoint private constructor(
             error("پوشه ذخیره وضعیت دریافت تاریخچه ساخته نشد.")
         }
         val properties = Properties().apply {
-            setProperty("version", "1")
+            setProperty("version", "2")
             setProperty("startTimeMillis", range.startTimeMillis.toString())
             setProperty("endTimeExclusiveMillis", range.endTimeExclusiveMillis.toString())
             setProperty("completed", completed.sorted().joinToString("|"))
@@ -59,8 +59,10 @@ internal class HistoricalImportCheckpoint private constructor(
                         properties.getProperty("startTimeMillis").toLong(),
                         properties.getProperty("endTimeExclusiveMillis").toLong()
                     )
-                    val completed = properties.getProperty("completed", "")
-                        .split('|').filter { it.isNotBlank() }.toMutableSet()
+                    val completed = if (properties.getProperty("version") == "2") {
+                        properties.getProperty("completed", "")
+                            .split('|').filter { it.isNotBlank() }.toMutableSet()
+                    } else mutableSetOf()
                     return HistoricalImportCheckpoint(directory, range, completed)
                 } catch (_: Exception) {
                     // A corrupt checkpoint must not prevent a fresh, safe import.
@@ -74,6 +76,6 @@ internal class HistoricalImportCheckpoint private constructor(
         }
 
         private fun key(request: HistoricalCandleRequest): String =
-            "${request.exchange.name}:${request.symbol.uppercase()}:${request.timeframe}"
+            "${request.exchange.name}:${request.symbol.uppercase()}:${request.timeframe}:${request.startTimeMillis}:${request.endTimeExclusiveMillis}"
     }
 }

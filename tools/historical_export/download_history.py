@@ -31,6 +31,8 @@ BINANCE_LIMIT = 1000
 NOBITEX_LIMIT = 500
 NOBITEX_REQUEST_CANDLES = 450
 MIN_COVERAGE_PERCENT = 95.0
+NOBITEX_SHORT_LOOKBACK_MS = 7 * 86_400_000
+NOBITEX_SHORT_TIMEFRAMES = {"5m", "15m", "30m"}
 USER_AGENT = "CryptoAnalyzerHistoricalExport/1.0"
 
 
@@ -154,6 +156,12 @@ def fetch_nobitex(symbol: str, frame: str, start: int, end: int):
     return result, requests_made
 
 
+def series_history_range(exchange: str, frame: str, start_ms: int, end_ms: int):
+    if exchange == "nobitex" and frame in NOBITEX_SHORT_TIMEFRAMES:
+        return max(start_ms, end_ms - NOBITEX_SHORT_LOOKBACK_MS), end_ms
+    return start_ms, end_ms
+
+
 def require_minimum_coverage(metrics, minimum=MIN_COVERAGE_PERCENT):
     coverage = metrics["coverage_percent"]
     if coverage < minimum:
@@ -234,7 +242,8 @@ def main():
             "5m data is partitioned into 10-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
             "15m and 30m data are partitioned into 14-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
             "1h, 4h and 1d data are partitioned into calendar-month windows; Nobitex requests remain below its 500-candle response cap.",
-            "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
+            "Nobitex uses one week for 5m/15m/30m and six months for 1h/4h/1d; Binance retains six months for all frames.",
+            "No candles are synthesized to fill gaps. Coverage is measured against each series requested range.",
             "A series with an API error is marked failed; the report never treats it as complete."
         ],
         "series": []
@@ -250,8 +259,9 @@ def main():
                 pages = 0
                 filename = None
                 metrics = {}
+                series_start_ms, series_end_ms = series_history_range(exchange, frame, start_ms, end_ms)
                 try:
-                    for part_start, part_end in chunks(start_ms, end_ms, window_days):
+                    for part_start, part_end in chunks(series_start_ms, series_end_ms, window_days):
                         if exchange == "binance":
                             rows, count = fetch_binance(symbol, frame, part_start, part_end)
                         else:
@@ -259,7 +269,7 @@ def main():
                         all_rows.extend(rows)
                         pages += count
                     filename = f"{exchange}_{symbol}_{frame}.csv"
-                    metrics = audit_and_write(all_rows, interval, start_ms, end_ms,
+                    metrics = audit_and_write(all_rows, interval, series_start_ms, series_end_ms,
                                                work / filename, now_ms)
                     require_minimum_coverage(metrics)
                     status = "success"
@@ -271,6 +281,8 @@ def main():
                 report["series"].append({
                     "exchange": exchange, "symbol": symbol, "timeframe": frame,
                     "status": status, "api_pages": pages, "csv_file": filename,
+                    "history_start_utc": datetime.fromtimestamp(series_start_ms / 1000, timezone.utc).isoformat(),
+                    "history_end_exclusive_utc": datetime.fromtimestamp(series_end_ms / 1000, timezone.utc).isoformat(),
                     "errors": errors, **metrics
                 })
     (work / "audit_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

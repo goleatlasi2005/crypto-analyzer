@@ -121,12 +121,15 @@ class HistoricalHistoryImporter(
             HistoricalExchange.values().forEach { exchange ->
                 listOf("BTC", "ETH").forEach { symbol ->
                     listOf("5m", "15m", "30m", "1h", "4h", "1d").forEach { timeframe ->
+                        val requestStart = if (
+                            exchange == HistoricalExchange.NOBITEX && timeframe in NOBITEX_SHORT_TIMEFRAMES
+                        ) {
+                            maxOf(range.startTimeMillis, range.endTimeExclusiveMillis - NOBITEX_SHORT_LOOKBACK_MILLIS)
+                        } else range.startTimeMillis
                         add(
                             HistoricalCandleRequest(
-                                exchange = exchange,
-                                symbol = symbol,
-                                timeframe = timeframe,
-                                startTimeMillis = range.startTimeMillis,
+                                exchange = exchange, symbol = symbol, timeframe = timeframe,
+                                startTimeMillis = requestStart,
                                 endTimeExclusiveMillis = range.endTimeExclusiveMillis
                             )
                         )
