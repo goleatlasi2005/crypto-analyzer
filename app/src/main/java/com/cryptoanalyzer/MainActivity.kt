@@ -67,7 +67,7 @@ private suspend fun fetchBinance(symbol: String): MarketTicker =
 private suspend fun fetchBitpin(): Map<String, MarketTicker> =
     withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("https://api.bitpin.org/api/v1/mkt/tickers/")
+            .url(BITPIN_API_BASE_URL + "/api/v1/mkt/tickers/")
             .header("Accept", "application/json")
             .build()
 
