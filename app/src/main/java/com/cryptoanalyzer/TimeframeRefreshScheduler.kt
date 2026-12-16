@@ -2,6 +2,17 @@ package com.cryptoanalyzer
 
 internal const val CANDLE_REFRESH_GRACE_PERIOD_MS = 5_000L
 
+internal fun bitpinResolution(timeframe: String): String = when (timeframe) {
+    "5m" -> "5m"
+    "15m" -> "15m"
+    "30m" -> "30m"
+    "1h" -> "1h"
+    "4h" -> "4h"
+    "1d" -> "1d"
+    else -> error("تایم‌فریم در Bitpin پشتیبانی نمی‌شود: $timeframe")
+}
+
+
 internal fun timeframeDurationMillis(timeframe: String): Long = when (timeframe) {
     "5m" -> 5 * 60_000L
     "15m" -> 15 * 60_000L
