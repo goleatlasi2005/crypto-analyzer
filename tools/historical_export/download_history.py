@@ -231,9 +231,9 @@ def main():
         "months": args.months, "symbols": list(SYMBOLS), "timeframes": list(FRAMES),
         "notes": [
             "All timestamps are UTC milliseconds.",
-            "5m data is partitioned into 10-day logical windows; all API pages are fetched.",
-            "15m and 30m data are partitioned into 14-day logical windows; all API pages are fetched.",
-            "1h, 4h and 1d data are partitioned into calendar-month windows; API pagination remains enabled.",
+            "5m data is partitioned into 10-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
+            "15m and 30m data are partitioned into 14-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
+            "1h, 4h and 1d data are partitioned into calendar-month windows; Nobitex requests remain below its 500-candle response cap.",
             "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
             "A series with an API error is marked failed; the report never treats it as complete."
         ],
