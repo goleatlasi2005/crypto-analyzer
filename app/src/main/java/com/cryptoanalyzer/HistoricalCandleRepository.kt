@@ -103,19 +103,20 @@ class HistoricalCandleRepository(
             }
             HistoricalExchange.BITPIN -> {
                 val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(request.timeframe)
-                val maxCandlesPerRequest = BITPIN_PAGE_SIZE
                 var cursor = request.startTimeMillis
                 while (cursor < request.endTimeExclusiveMillis) {
-                    val page = fetchBitpinPage(request, cursor, maxCandlesPerRequest)
+                    val nextWindow = minOf(
+                        request.endTimeExclusiveMillis,
+                        cursor + interval * BITPIN_PAGE_SIZE
+                    )
+                    val page = fetchBitpinPage(request, cursor, BITPIN_PAGE_SIZE)
                     pages++
-                    if (page.isEmpty()) break
                     raw += page
                     onProgress(HistoricalFetchProgress(pages, pages, raw.size))
-                    val next = page.maxOf { it.openTime } + interval
-                    if (next <= cursor) error("صفحه‌بندی Bitpin جلو نرفت؛ دریافت متوقف شد.")
-                    cursor = next
-                    if (page.size < maxCandlesPerRequest) break
-                    delayBetweenPages()
+                    // Advance by the requested time window, not by returned row count:
+                    // a quiet/empty interval must not truncate all later history.
+                    cursor = nextWindow
+                    if (cursor < request.endTimeExclusiveMillis) delayBetweenPages()
                 }
             }
         }
