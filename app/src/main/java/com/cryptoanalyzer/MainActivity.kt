@@ -208,7 +208,7 @@ fun CryptoAnalyzerApp() {
         }
     }
 
-    DisposableEffect(context) {
+    DisposableEffect(context, selectedCoin) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action != AnalysisRefreshService.ACTION_TICKER_UPDATED) return

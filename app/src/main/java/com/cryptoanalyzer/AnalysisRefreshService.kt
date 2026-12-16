@@ -41,6 +41,7 @@ class AnalysisRefreshService : Service() {
     @Volatile private var activeSymbol: String = "BTC"
     @Volatile private var latestResults: List<ExchangeMultiTimeframeAnalysis> = emptyList()
     private var analysisJob: Job? = null
+    private var schedulerJob: Job? = null
     private var tickerJob: Job? = null
     private var foregroundStarted = false
 
@@ -82,6 +83,7 @@ class AnalysisRefreshService : Service() {
 
     private fun startAnalysisCycle(symbol: String) {
         analysisJob?.cancel()
+        schedulerJob?.cancel()
         analysisJob = serviceScope.launch {
             val repository = MultiTimeframeAnalysisRepository(applicationContext)
             try {
@@ -103,38 +105,44 @@ class AnalysisRefreshService : Service() {
         repository: MultiTimeframeAnalysisRepository,
         symbol: String
     ) {
-        listOf("Binance", "Nobitex").forEach { exchange ->
-            MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { timeframe ->
-                serviceScope.launch {
-                    while (true) {
-                        val lastOpen = stateMutex.withLock {
-                            latestResults.firstOrNull { it.exchange == exchange }
-                                ?.timeframeSignals
-                                ?.firstOrNull { it.timeframe == timeframe }
-                                ?.candles?.lastOrNull()?.openTime
-                        }
-                        delay(
-                            nextTimeframeRefreshDelayMillis(
-                                timeframe,
-                                System.currentTimeMillis(),
-                                lastOpen
-                            )
-                        )
-                        try {
-                            val updated = repository.analyzeExchangeTimeframe(
-                                symbol = symbol,
-                                timeframe = timeframe,
-                                exchange = exchange,
-                                forceRefresh = true
-                            )
-                            stateMutex.withLock {
-                                latestResults = repository.mergeTimeframeResults(latestResults, updated)
+        // Keep all 12 clocks under one cancellable parent. A coin switch or
+        // task removal must not leave schedulers running for an old symbol.
+        schedulerJob = serviceScope.launch {
+            kotlinx.coroutines.coroutineScope {
+                listOf("Binance", "Nobitex").forEach { exchange ->
+                    MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { timeframe ->
+                        launch {
+                            while (true) {
+                                val lastOpen = stateMutex.withLock {
+                                    latestResults.firstOrNull { it.exchange == exchange }
+                                        ?.timeframeSignals
+                                        ?.firstOrNull { it.timeframe == timeframe }
+                                        ?.candles?.lastOrNull()?.openTime
+                                }
+                                delay(
+                                    nextTimeframeRefreshDelayMillis(
+                                        timeframe,
+                                        System.currentTimeMillis(),
+                                        lastOpen
+                                    )
+                                )
+                                try {
+                                    val updated = repository.analyzeExchangeTimeframe(
+                                        symbol = symbol,
+                                        timeframe = timeframe,
+                                        exchange = exchange,
+                                        forceRefresh = true
+                                    )
+                                    stateMutex.withLock {
+                                        latestResults = repository.mergeTimeframeResults(latestResults, updated)
+                                    }
+                                    sendAnalysisUpdated(symbol)
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    // One source/timeframe failure must not stop other schedulers.
+                                }
                             }
-                            sendAnalysisUpdated(symbol)
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (_: Exception) {
-                            // One source/timeframe failure must not stop other schedulers.
                         }
                     }
                 }
@@ -275,6 +283,13 @@ class AnalysisRefreshService : Service() {
         serviceScope.cancel()
         stopSelf()
         super.onTaskRemoved(rootIntent)
+    }
+
+    // Android 15+ applies a six-hour-per-24-hour execution budget to dataSync
+    // foreground services. Stop cleanly if the platform signals that timeout.
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        serviceScope.cancel()
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
