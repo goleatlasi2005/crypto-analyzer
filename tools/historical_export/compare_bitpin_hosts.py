@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Compare Bitpin public API hosts using identical live requests."""
+"""Compare Bitpin public API hosts using identical live requests.
+
+This diagnostic intentionally performs read-only public market-data requests.
+"""
 import json
 import time
 import urllib.error
