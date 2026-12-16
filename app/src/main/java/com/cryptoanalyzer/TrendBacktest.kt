@@ -11,12 +11,15 @@ data class TrendBacktestConfig(
     val warmupCandles: Int = 200,
     val horizonCandles: Int = 12,
     val atrPeriod: Int = 14,
-    val neutralThresholdAtr: Double = 1.0
+    val neutralThresholdAtr: Double = 1.0,
+    /** Evaluate every Nth candle to bound the cost of long historical replays. */
+    val evaluationStepCandles: Int = 1
 ) {
     init {
         require(warmupCandles >= 100) { "warmupCandles must be at least 100" }
         require(horizonCandles > 0) { "horizonCandles must be positive" }
         require(atrPeriod > 0) { "atrPeriod must be positive" }
+        require(evaluationStepCandles > 0) { "evaluationStepCandles must be positive" }
         require(neutralThresholdAtr > 0.0 && neutralThresholdAtr.isFinite()) {
             "neutralThresholdAtr must be finite and positive"
         }
@@ -55,8 +58,10 @@ object TrendBacktest {
         // This method expects a complete historical series. Normalize it once,
         // without relying on wall-clock time, so replay is deterministic.
         val candles = SignalEngine.closedCandles(input, Long.MAX_VALUE)
-        val candidateCount = (candles.size - config.warmupCandles - config.horizonCandles + 1)
+        val availableSamples = (candles.size - config.warmupCandles - config.horizonCandles + 1)
             .coerceAtLeast(0)
+        val candidateCount = if (availableSamples == 0) 0 else
+            (availableSamples + config.evaluationStepCandles - 1) / config.evaluationStepCandles
         val matrix = classes.associateWith {
             classes.associateWith { 0 }.toMutableMap()
         }.toMutableMap()
@@ -65,7 +70,8 @@ object TrendBacktest {
             return result(candidateCount, 0, 0, matrix)
         }
 
-        for (index in (config.warmupCandles - 1) until (candles.size - config.horizonCandles)) {
+        for (index in (config.warmupCandles - 1) until (candles.size - config.horizonCandles)
+            step config.evaluationStepCandles) {
             val history = candles.subList(0, index + 1)
             val atr = TechnicalIndicators.atr(history, config.atrPeriod).lastOrNull()
                 ?: continue

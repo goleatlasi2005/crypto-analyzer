@@ -136,7 +136,11 @@ class HistoricalValidationRunner {
         contiguousRuns.forEach { run ->
             val result = TrendBacktest.evaluate(
                 run,
-                TrendBacktestConfig(warmupCandles = 200, horizonCandles = 12)
+                TrendBacktestConfig(
+                    warmupCandles = 200,
+                    horizonCandles = 12,
+                    evaluationStepCandles = 100
+                )
             )
             candidates += result.candidateSamples
             evaluated += result.evaluatedSamples
