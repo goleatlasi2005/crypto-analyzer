@@ -53,13 +53,14 @@ class AnalysisRefreshService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!foregroundStarted) {
             val notification = buildNotification()
-            if (Build.VERSION.SDK_INT >= 29) {
+            if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 )
             } else {
+                // Older Android versions do not define the specialUse type bit.
                 startForeground(NOTIFICATION_ID, notification)
             }
             foregroundStarted = true
@@ -283,13 +284,6 @@ class AnalysisRefreshService : Service() {
         serviceScope.cancel()
         stopSelf()
         super.onTaskRemoved(rootIntent)
-    }
-
-    // Android 15+ applies a six-hour-per-24-hour execution budget to dataSync
-    // foreground services. Stop cleanly if the platform signals that timeout.
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        serviceScope.cancel()
-        stopSelf(startId)
     }
 
     override fun onDestroy() {
