@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Download six months of BTC/ETH candles from Binance and Nobitex into one ZIP.
+
+Python 3.10+, standard library only. No API keys are required.
+"""
+from __future__ import annotations
+
+import argparse
+import calendar
+import csv
+import hashlib
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from collections import Counter
+from datetime import date, datetime, time as dtime, timedelta, timezone
+from pathlib import Path
+
+SYMBOLS = ("BTCUSDT", "ETHUSDT")
+FRAMES = {
+    "5m": (300_000, "5", 14),
+    "15m": (900_000, "15", 31),
+    "30m": (1_800_000, "30", 31),
+    "1h": (3_600_000, "60", 31),
+    "4h": (14_400_000, "240", 31),
+    "1d": (86_400_000, "D", 31),
+}
+BINANCE_LIMIT = 1000
+NOBITEX_LIMIT = 500
+USER_AGENT = "CryptoAnalyzerHistoricalExport/1.0"
+
+
+def subtract_months(day: date, months: int) -> date:
+    index = day.year * 12 + day.month - 1 - months
+    year, month0 = divmod(index, 12)
+    month = month0 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def chunks(start_ms: int, end_ms: int, days: int):
+    step = days * 86_400_000
+    cursor = start_ms
+    while cursor < end_ms:
+        stop = min(cursor + step, end_ms)
+        yield cursor, stop
+        cursor = stop
+
+
+def http_json(url: str):
+    last_error = None
+    for attempt in range(5):
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=35) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 4:
+                raise RuntimeError(f"HTTP {exc.code}: {url}") from exc
+            retry = exc.headers.get("Retry-After")
+            time.sleep(min(float(retry) if retry and retry.isdigit() else 2 ** attempt, 30))
+        except (urllib.error.URLError, TimeoutError) as exc:
+            last_error = exc
+            if attempt == 4:
+                raise RuntimeError(f"Network error: {exc}") from exc
+            time.sleep(min(2 ** attempt, 30))
+    raise RuntimeError(str(last_error))
+
+
+def fetch_binance(symbol: str, frame: str, start: int, end: int):
+    interval = FRAMES[frame][0]
+    result = []
+    cursor = start
+    pages = 0
+    while cursor < end:
+        query = urllib.parse.urlencode({
+            "symbol": symbol, "interval": frame, "startTime": cursor,
+            "endTime": end - 1, "limit": BINANCE_LIMIT,
+        })
+        rows = http_json("https://api.binance.com/api/v3/klines?" + query)
+        pages += 1
+        if not rows:
+            break
+        for row in rows:
+            result.append((int(row[0]), int(row[6]), float(row[1]), float(row[2]),
+                           float(row[3]), float(row[4]), float(row[5])))
+        next_cursor = max(int(row[0]) for row in rows) + interval
+        if next_cursor <= cursor:
+            raise RuntimeError("Binance pagination did not advance")
+        cursor = next_cursor
+        if len(rows) < BINANCE_LIMIT:
+            break
+        time.sleep(0.15)
+    return result, pages
+
+
+def fetch_nobitex(symbol: str, frame: str, start: int, end: int):
+    interval, resolution, _ = FRAMES[frame]
+    result = []
+    pages = 0
+    expected = max(1, (end - start) // interval)
+    max_pages = (expected + NOBITEX_LIMIT - 1) // NOBITEX_LIMIT + 3
+    previous_digest = None
+    for page in range(1, max_pages + 1):
+        query = urllib.parse.urlencode({
+            "symbol": symbol, "resolution": resolution,
+            "from": start // 1000, "to": end // 1000, "page": page,
+        })
+        payload = http_json("https://apiv2.nobitex.ir/market/udf/history?" + query)
+        status = payload.get("s")
+        if status == "no_data":
+            break
+        if status != "ok":
+            raise RuntimeError("Nobitex response: " + str(payload.get("errmsg") or status))
+        arrays = [payload.get(k, []) for k in ("t", "o", "h", "l", "c", "v")]
+        if len({len(a) for a in arrays}) != 1:
+            raise RuntimeError("Nobitex returned arrays with inconsistent lengths")
+        if not arrays[0]:
+            break
+        digest = hashlib.sha256(json.dumps(arrays[0], separators=(",", ":")).encode()).hexdigest()
+        if digest == previous_digest:
+            raise RuntimeError("Nobitex repeated a page; refusing to claim complete history")
+        previous_digest = digest
+        pages += 1
+        for i, stamp in enumerate(arrays[0]):
+            open_ms = int(stamp) * 1000
+            result.append((open_ms, open_ms + interval - 1, float(arrays[1][i]),
+                           float(arrays[2][i]), float(arrays[3][i]), float(arrays[4][i]),
+                           float(arrays[5][i])))
+        if len(arrays[0]) < NOBITEX_LIMIT:
+            break
+        if page == max_pages:
+            raise RuntimeError("Nobitex page safety limit reached; completeness is unconfirmed")
+        time.sleep(1.05)
+    return result, pages
+
+
+def audit_and_write(rows, interval, start, end, output: Path, now_ms: int):
+    in_range = [r for r in rows if start <= r[0] < end]
+    valid = []
+    invalid = unfinished = 0
+    for r in in_range:
+        ot, ct, op, hi, lo, cl, vol = r
+        good = (ct >= ot and all(map(lambda x: x == x and abs(x) != float("inf"), (op, hi, lo, cl, vol)))
+                and vol >= 0 and hi >= max(op, cl) and lo <= min(op, cl) and hi >= lo)
+        if not good:
+            invalid += 1
+        elif ct >= now_ms:
+            unfinished += 1
+        else:
+            valid.append(r)
+    by_time = {}
+    for row in valid:
+        by_time[row[0]] = row
+    ordered = [by_time[k] for k in sorted(by_time)]
+    duplicates = len(valid) - len(ordered)
+    missing = irregular = 0
+    for a, b in zip(ordered, ordered[1:]):
+        delta = b[0] - a[0]
+        if delta > interval:
+            missing += max(0, delta // interval - 1)
+            if delta % interval:
+                irregular += 1
+        elif delta <= 0 or delta % interval:
+            irregular += 1
+    with output.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["open_time_utc_ms", "close_time_utc_ms", "open", "high", "low", "close", "volume"])
+        writer.writerows(ordered)
+    expected = max(0, (end - start) // interval)
+    return {
+        "expected_candles": expected, "actual_closed_valid_candles": len(ordered),
+        "coverage_percent": round(100 * len(ordered) / expected, 2) if expected else 0,
+        "raw_rows_received": len(rows), "duplicate_rows_removed": duplicates,
+        "invalid_rows_removed": invalid, "unfinished_rows_removed": unfinished,
+        "missing_intervals_between_rows": missing, "irregular_gaps": irregular,
+        "first_open_time_utc": datetime.fromtimestamp(ordered[0][0] / 1000, timezone.utc).isoformat() if ordered else None,
+        "last_open_time_utc": datetime.fromtimestamp(ordered[-1][0] / 1000, timezone.utc).isoformat() if ordered else None,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Download six months of BTC/ETH OHLCV history.")
+    parser.add_argument("--months", type=int, default=6)
+    parser.add_argument("--output", default="crypto-history-six-months.zip")
+    args = parser.parse_args()
+    if not 1 <= args.months <= 24:
+        parser.error("--months must be between 1 and 24")
+
+    today = datetime.now(timezone.utc).date()
+    start_day = subtract_months(today, args.months)
+    start_ms = int(datetime.combine(start_day, dtime.min, timezone.utc).timestamp() * 1000)
+    end_ms = int(datetime.combine(today, dtime.min, timezone.utc).timestamp() * 1000)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    if end_ms <= start_ms:
+        raise SystemExit("Date range is empty")
+
+    output = Path(args.output).resolve()
+    work = output.parent / (output.stem + "_files")
+    work.mkdir(parents=True, exist_ok=True)
+    report = {
+        "generated_utc": datetime.now(timezone.utc).isoformat(),
+        "range_start_utc": datetime.fromtimestamp(start_ms / 1000, timezone.utc).isoformat(),
+        "range_end_exclusive_utc": datetime.fromtimestamp(end_ms / 1000, timezone.utc).isoformat(),
+        "months": args.months, "symbols": list(SYMBOLS), "timeframes": list(FRAMES),
+        "notes": [
+            "All timestamps are UTC milliseconds.",
+            "5m data is partitioned into 14-day logical windows; all API pages are fetched.",
+            "Other timeframes are partitioned into calendar-sized windows; API pagination remains enabled.",
+            "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
+            "A series with an API error is marked failed; the report never treats it as complete."
+        ],
+        "series": []
+    }
+    total = len(SYMBOLS) * 2 * len(FRAMES)
+    done = 0
+    for exchange in ("binance", "nobitex"):
+        for symbol in SYMBOLS:
+            for frame, (interval, _, window_days) in FRAMES.items():
+                done += 1
+                print(f"[{done}/{total}] {exchange} {symbol} {frame}", flush=True)
+                all_rows = []
+                pages = 0
+                errors = []
+                try:
+                    for part_start, part_end in chunks(start_ms, end_ms, window_days):
+                        if exchange == "binance":
+                            rows, count = fetch_binance(symbol, frame, part_start, part_end)
+                        else:
+                            rows, count = fetch_nobitex(symbol, frame, part_start, part_end)
+                        all_rows.extend(rows)
+                        pages += count
+                    filename = f"{exchange}_{symbol}_{frame}.csv"
+                    metrics = audit_and_write(all_rows, interval, start_ms, end_ms,
+                                               work / filename, now_ms)
+                    status = "success"
+                except Exception as exc:
+                    errors.append(str(exc))
+                    filename = None
+                    metrics = {}
+                    status = "failed"
+                    print(f"  ERROR: {exc}", file=sys.stderr, flush=True)
+                report["series"].append({
+                    "exchange": exchange, "symbol": symbol, "timeframe": frame,
+                    "status": status, "api_pages": pages, "csv_file": filename,
+                    "errors": errors, **metrics
+                })
+    (work / "audit_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for path in sorted(work.iterdir()):
+            if path.is_file():
+                archive.write(path, path.name)
+    successes = sum(x["status"] == "success" for x in report["series"])
+    failures = total - successes
+    print(f"\nZIP: {output}")
+    print(f"Successful series: {successes}/{total}; failed: {failures}")
+    print("Inspect audit_report.json inside the ZIP before using the data.")
+    if failures:
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()
