@@ -9,10 +9,12 @@ Use HistoricalDateRange.lastSixCalendarMonths() to create the requested interval
 The range is calculated in UTC by subtracting six calendar months, not by assuming
 that six months always equals 180 days. The end timestamp is exclusive.
 
-HistoricalHistoryImporter runs the full 24-series plan: two exchanges × BTC/ETH × six
-timeframes. It reports per-series success/failure and page progress, and writes each
-successful series as soon as it finishes so a later failure does not erase earlier
-datasets. Keep Binance and Bitpin datasets separate. Supported symbols are BTC and
+HistoricalHistoryImporter runs the BTC/ETH × six-timeframe plan for Binance and Nobitex.
+Binance retains six months for all six timeframes. Nobitex uses one week for 5m, 15m,
+and 30m, and six calendar months for 1h, 4h, and 1d. It reports per-series
+success/failure and page progress, and writes each successful series as soon as it
+finishes so a later failure does not erase earlier datasets. Keep Binance and Nobitex
+datasets separate. Supported symbols are BTC and
 ETH (normalized to BTCUSDT and ETHUSDT); supported intervals are 5m, 15m, 30m, 1h,
 4h, and 1d.
 
@@ -22,17 +24,19 @@ ETH (normalized to BTCUSDT and ETHUSDT); supported intervals are 5m, 15m, 30m, 1
   starts one interval after the last returned candle's open time. The official API
   documents chronological results and time-window pagination:
   https://developers.binance.com/en/docs/products/spot/rest-api
-- Bitpin public candles API uses the market symbol, timeframe (`res`), and Unix-second `from`/`to` bounds. Requests are split into windows of at most 9,500 expected candles, below the 10,000-candle API cap. The SDK's API specification is maintained at https://github.com/bitpin-dev/bitpin-sdk/blob/main/spec/bitpin.yaml.
+- Nobitex UDF history uses Unix seconds, a resolution string, and page; the
+  documented response limit is 500 candles per page:
+  https://github.com/nobitex/docs-api/blob/master/source/includes/_market_data.md
 - Requests are sequential and paced. HTTP 429 and server errors use bounded retries
   and backoff. Other HTTP errors fail the import rather than being silently skipped.
-- A repeated Bitpin page stops the import with an error so a pagination loop cannot
+- A repeated Nobitex page stops the import with an error so a pagination loop cannot
   silently create a false dataset.
 
 ## Time and market-session handling
 
 Crypto markets are generally continuous; the importer does not invent a daily close
 or apply stock-market opening/closing hours. It preserves exchange candle open times
-as UTC Unix milliseconds. Bitpin timestamps arrive in Unix seconds and are converted
+as UTC Unix milliseconds. Nobitex timestamps arrive in Unix seconds and are converted
 to milliseconds. A candle is included only when its close time is earlier than the
 current clock and its open time is inside the requested half-open range.
 
@@ -40,7 +44,9 @@ There is no synthetic candle insertion. Missing intervals, irregular timestamp g
 duplicates, malformed OHLCV rows, and unfinished candles are counted in
 HistoricalDataQuality. Gaps are retained as gaps for downstream evaluation.
 The daily candle's exchange-provided timestamp is preserved; it is not shifted to the
-device's local timezone or to European daylight-saving time.
+device's local timezone or to European daylight-saving time. Live analysis uses these
+same timeframe-specific lookback ranges for Nobitex. Binance's existing live request
+and its 200-candle limit are unchanged.
 
 ## Storage
 

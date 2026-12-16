@@ -13,7 +13,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.AtomicMoveNotSupportedException
 import java.util.concurrent.TimeUnit
 
-enum class HistoricalExchange { BINANCE, BITPIN }
+enum class HistoricalExchange { BINANCE, NOBITEX }
 
 data class HistoricalCandleRequest(
     val exchange: HistoricalExchange,
@@ -101,22 +101,39 @@ class HistoricalCandleRepository(
                     delayBetweenPages()
                 }
             }
-            HistoricalExchange.BITPIN -> {
-                val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(request.timeframe)
-                var cursor = request.startTimeMillis
-                while (cursor < request.endTimeExclusiveMillis) {
-                    val nextWindow = minOf(
-                        request.endTimeExclusiveMillis,
-                        cursor + interval * BITPIN_PAGE_SIZE
-                    )
-                    val page = fetchBitpinPage(request, cursor, BITPIN_PAGE_SIZE)
+            HistoricalExchange.NOBITEX -> {
+                val expected = (
+                    (request.endTimeExclusiveMillis - request.startTimeMillis) /
+                        HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(request.timeframe)
+                    ).toInt().coerceAtLeast(1)
+                val maxPages = (expected + NOBITEX_PAGE_SIZE - 1) / NOBITEX_PAGE_SIZE + 2
+                var previousPageKeys: Set<Long>? = null
+                var paginationExhausted = false
+                for (pageNumber in 1..maxPages) {
+                    val page = fetchNobitexPage(request, pageNumber)
                     pages++
+                    if (page.isEmpty()) {
+                        paginationExhausted = true
+                        break
+                    }
+                    val pageKeys = page.map { it.openTime }.toSet()
+                    if (pageKeys.isEmpty() || pageKeys == previousPageKeys) {
+                        error("صفحه‌بندی Nobitex داده تکراری برگرداند؛ برای جلوگیری از حلقه متوقف شد.")
+                    }
+                    previousPageKeys = pageKeys
                     raw += page
-                    onProgress(HistoricalFetchProgress(pages, pages, raw.size))
-                    // Advance by the requested time window, not by returned row count:
-                    // a quiet/empty interval must not truncate all later history.
-                    cursor = nextWindow
-                    if (cursor < request.endTimeExclusiveMillis) delayBetweenPages()
+                    onProgress(HistoricalFetchProgress(pageNumber, pages, raw.size))
+                    if (page.size < NOBITEX_PAGE_SIZE) {
+                        paginationExhausted = true
+                        break
+                    }
+                    if (pageNumber == maxPages) {
+                        error("محدودیت ایمنی صفحه‌بندی Nobitex رسید؛ کامل بودن تاریخچه قابل تأیید نیست.")
+                    }
+                    delayBetweenPages()
+                }
+                if (!paginationExhausted && raw.isEmpty()) {
+                    error("دریافت تاریخچه Nobitex کامل نشد.")
                 }
             }
         }
@@ -147,61 +164,54 @@ class HistoricalCandleRepository(
         }
     }
 
-    private fun fetchBitpinPage(
+    private fun fetchNobitexPage(
         request: HistoricalCandleRequest,
-        cursorMillis: Long,
-        limit: Int
+        pageNumber: Int
     ): List<Candle> {
-        val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(request.timeframe)
-        val stopMillis = minOf(
-            request.endTimeExclusiveMillis,
-            cursorMillis + interval * limit
-        )
-        val url = (BITPIN_API_BASE_URL + "/api/v1/mkt/candles/").toHttpUrl().newBuilder()
-            .addQueryParameter("symbol", bitpinMarketSymbol(request.symbol))
-            .addQueryParameter("res", bitpinResolution(request.timeframe))
-            .addQueryParameter("from", (cursorMillis / 1000L).toString())
-            .addQueryParameter("to", (stopMillis / 1000L).toString())
+        val resolution = when (request.timeframe) {
+            "5m" -> "5"
+            "15m" -> "15"
+            "30m" -> "30"
+            "1h" -> "60"
+            "4h" -> "240"
+            "1d" -> "D"
+            else -> error("تایم‌فریم Nobitex پشتیبانی نمی‌شود")
+        }
+        val url = "https://apiv2.nobitex.ir/market/udf/history".toHttpUrl().newBuilder()
+            .addQueryParameter("symbol", marketSymbol(request.symbol))
+            .addQueryParameter("resolution", resolution)
+            .addQueryParameter("from", (request.startTimeMillis / 1000L).toString())
+            .addQueryParameter("to", (request.endTimeExclusiveMillis / 1000L).toString())
+            .addQueryParameter("page", pageNumber.toString())
             .build()
-        val body = getBody(url.toString(), HistoricalExchange.BITPIN) ?: return emptyList()
-        val array = JSONArray(body)
-        return (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
-            val timestamp = item.opt("ts")
-            val openTime = when (timestamp) {
-                is Number -> (timestamp.toDouble() * 1000.0).toLong()
-                is String -> ((timestamp.toDoubleOrNull()
-                    ?: error("زمان کندل نامعتبر از Bitpin")) * 1000.0).toLong()
-                else -> {
-                    if (request.timeframe == "1d") error("فیلد ts برای کندل روزانه Bitpin الزامی است")
-                    item.optLong("time", 0L).takeIf { it > 0L }
-                        ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
-                }
-            }
+        val body = getBody(url.toString(), HistoricalExchange.NOBITEX) ?: return emptyList()
+        val json = JSONObject(body)
+        when (json.optString("s")) {
+            "no_data" -> return emptyList()
+            "ok" -> Unit
+            else -> error(
+                "خطای داده Nobitex: " +
+                    (json.optString("errmsg").ifBlank { "وضعیت " + json.optString("s") })
+            )
+        }
+        val times = json.getJSONArray("t")
+        val opens = json.getJSONArray("o")
+        val highs = json.getJSONArray("h")
+        val lows = json.getJSONArray("l")
+        val closes = json.getJSONArray("c")
+        val volumes = json.getJSONArray("v")
+        val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(request.timeframe)
+        return (0 until times.length()).map { index ->
+            val openTime = times.getLong(index) * 1000L
             Candle(
                 openTime = openTime,
-                open = jsonNumber(item, "open"),
-                high = jsonNumber(item, "high"),
-                low = jsonNumber(item, "low"),
-                close = jsonNumber(item, "close"),
-                volume = jsonNumber(item, "volume"),
+                open = opens.getDouble(index),
+                high = highs.getDouble(index),
+                low = lows.getDouble(index),
+                close = closes.getDouble(index),
+                volume = volumes.getDouble(index),
                 closeTime = openTime + interval - 1L
             )
-        }.filter { it.openTime >= cursorMillis && it.openTime < stopMillis }
-            .sortedBy { it.openTime }
-    }
-
-    private fun bitpinMarketSymbol(symbol: String): String {
-        val base = symbol.uppercase().replace("/", "").removeSuffix("USDT").removeSuffix("_IRT")
-        return "${base}_USDT"
-    }
-
-    private fun jsonNumber(item: JSONObject, key: String): Double {
-        val value = item.opt(key) ?: error("فیلد $key در پاسخ Bitpin وجود ندارد")
-        return when (value) {
-            is Number -> value.toDouble()
-            is String -> value.toDoubleOrNull() ?: error("مقدار نامعتبر $key از Bitpin")
-            else -> error("نوع نامعتبر برای $key در پاسخ Bitpin")
         }
     }
 
@@ -316,7 +326,7 @@ class HistoricalCandleRepository(
 
     companion object {
         private const val BINANCE_PAGE_SIZE = 1_000
-        private const val BITPIN_PAGE_SIZE = 9_500
+        private const val NOBITEX_PAGE_SIZE = 500
         private const val MAX_RETRIES = 4
     }
 }

@@ -1,8 +1,5 @@
 package com.cryptoanalyzer
 
-/** One Bitpin API host is shared by live ticker, live candles and history. */
-internal const val BITPIN_API_BASE_URL = "https://api.bitpin.ir"
-
 data class Candle(
     val openTime: Long,
     val open: Double,
@@ -28,3 +25,4 @@ data class CandleSeries(
     val candles: List<Candle>,
     val quality: CandleSeriesQuality = CandleSeriesQuality()
 )
+

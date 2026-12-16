@@ -52,7 +52,7 @@ fun HistoricalImportPanel() {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "داده‌های BTC و ETH از هر دو منبع و در ۶ تایم‌فریم دریافت و جداگانه ذخیره می‌شوند.",
+                "داده‌های BTC و ETH از Binance برای شش ماه و از Nobitex برای ۵، ۱۵ و ۳۰ دقیقه یک هفته و برای ۱، ۴ ساعته و روزانه شش ماه دریافت و جداگانه ذخیره می‌شوند.",
                 color = Color.LightGray,
                 fontSize = 13.sp
             )

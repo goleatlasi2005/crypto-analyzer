@@ -2,94 +2,26 @@ package com.cryptoanalyzer
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
-import org.json.JSONObject
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
-private val candleHttpClient = okhttp3.OkHttpClient()
+private val candleHttpClient = OkHttpClient()
 
-private fun bitpinMarketSymbol(symbol: String): String {
-    val base = symbol.uppercase().replace("/", "").removeSuffix("USDT").removeSuffix("_IRT")
-    return "${base}_USDT"
-}
+internal const val NOBITEX_SHORT_LOOKBACK_MILLIS = 7L * 24L * 60L * 60L * 1_000L
+internal val NOBITEX_SHORT_TIMEFRAMES = setOf("5m", "15m", "30m")
 
-private fun jsonNumber(item: JSONObject, key: String): Double {
-    val value = item.opt(key) ?: error("فیلد $key در پاسخ Bitpin وجود ندارد")
-    return when (value) {
-        is Number -> value.toDouble()
-        is String -> value.toDoubleOrNull() ?: error("مقدار نامعتبر $key از Bitpin")
-        else -> error("نوع نامعتبر برای $key در پاسخ Bitpin")
-    }
-}
-
-internal fun parseBitpinCandles(
-    body: String,
-    symbol: String,
-    interval: String,
-    startTimeMillis: Long,
-    endTimeExclusiveMillis: Long
-): CandleSeries {
-    require(endTimeExclusiveMillis > startTimeMillis) { "بازه زمانی دریافت کندل معتبر نیست" }
-    val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
-        ?: error("تایم‌فریم پشتیبانی نمی‌شود")
-    val array = JSONArray(body)
-    var outOfRange = 0
-    var invalid = 0
-    val inRange = (0 until array.length()).mapNotNull { index ->
-        val item = array.getJSONObject(index)
-        val ts = item.opt("ts")
-        val openTime = when (ts) {
-            is Number -> (ts.toDouble() * 1000.0).toLong()
-            is String -> ((ts.toDoubleOrNull() ?: error("زمان نامعتبر Bitpin")) * 1000.0).toLong()
-            else -> {
-                // Bitpin's daily 'time' field was observed one day ahead of 'ts'.
-                if (interval == "1d") error("فیلد ts برای کندل روزانه Bitpin الزامی است")
-                item.optLong("time", 0L).takeIf { it > 0L }
-                    ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
-            }
-        }
-        if (openTime < startTimeMillis || openTime >= endTimeExclusiveMillis) {
-            outOfRange++
-            return@mapNotNull null
-        }
-        val candle = Candle(
-            openTime = openTime,
-            open = jsonNumber(item, "open"),
-            high = jsonNumber(item, "high"),
-            low = jsonNumber(item, "low"),
-            close = jsonNumber(item, "close"),
-            volume = jsonNumber(item, "volume"),
-            closeTime = openTime + intervalMillis - 1L
-        )
-        val valid = candle.open.isFinite() && candle.high.isFinite() &&
-            candle.low.isFinite() && candle.close.isFinite() &&
-            candle.volume.isFinite() && candle.volume >= 0.0 &&
-            candle.high >= maxOf(candle.open, candle.close) &&
-            candle.low <= minOf(candle.open, candle.close) && candle.high >= candle.low
-        if (!valid) { invalid++; null } else candle
-    }.sortedBy { it.openTime }
-    val candles = inRange.groupBy { it.openTime }.values
-        .map { duplicates -> duplicates.last() }.sortedBy { it.openTime }
-    val duplicatesRemoved = inRange.size - candles.size
-    var missingIntervals = 0
-    var irregularGaps = 0
-    candles.zipWithNext().forEach { (previous, next) ->
-        val delta = next.openTime - previous.openTime
-        if (delta > intervalMillis) {
-            missingIntervals += ((delta / intervalMillis) - 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            if (delta % intervalMillis != 0L) irregularGaps++
-        } else if (delta <= 0L || delta % intervalMillis != 0L) irregularGaps++
-    }
-    return CandleSeries(
-        symbol = symbol.uppercase(), interval = interval, candles = candles,
-        quality = CandleSeriesQuality(
-            rawCandlesReceived = array.length(), duplicateCandlesRemoved = duplicatesRemoved,
-            invalidCandlesRemoved = invalid, outOfRangeCandlesRemoved = outOfRange,
-            missingIntervals = missingIntervals, irregularGaps = irregularGaps
-        )
-    )
+internal fun nobitexResolution(interval: String): String = when (interval) {
+    "5m" -> "5"
+    "15m" -> "15"
+    "30m" -> "30"
+    "1h" -> "60"
+    "4h" -> "240"
+    "1d" -> "D"
+    else -> error("تایم‌فریم پشتیبانی نمی‌شود")
 }
 
 class CandleRepository {
@@ -122,6 +54,7 @@ class CandleRepository {
                 requestCache.remove(key, existing)
                 continue
             }
+
             val pending = CachedRequest(result = CompletableDeferred())
             if (requestCache.putIfAbsent(key, pending) == null) {
                 try {
@@ -152,23 +85,32 @@ class CandleRepository {
         interval: String,
         limit: Int = 200
     ): CandleSeries = withContext(Dispatchers.IO) {
-        val request = okhttp3.Request.Builder()
+
+        val request = Request.Builder()
             .url(
                 "https://api.binance.com/api/v3/klines" +
-                    "?symbol=${symbol.uppercase()}USDT&interval=$interval&limit=$limit"
+                "?symbol=${symbol.uppercase()}USDT" +
+                "&interval=$interval&limit=$limit"
             )
             .build()
+
         candleHttpClient.newCall(request).execute().use { response ->
+
             if (!response.isSuccessful) {
                 val responseBody = response.body?.string().orEmpty()
                 val apiMessage = runCatching {
-                    JSONObject(responseBody).optString("msg").takeIf { it.isNotBlank() }
+                    org.json.JSONObject(responseBody).optString("msg").takeIf { it.isNotBlank() }
                 }.getOrNull()
                 error("خطای Binance: HTTP ${response.code}${apiMessage?.let { " - $it" } ?: ""}")
             }
-            val json = JSONArray(response.body?.string() ?: error("پاسخی دریافت نشد"))
+
+            val json = JSONArray(
+                response.body?.string() ?: error("پاسخی دریافت نشد")
+            )
+
             val candles = (0 until json.length()).map { index ->
                 val item = json.getJSONArray(index)
+
                 Candle(
                     openTime = item.getLong(0),
                     open = item.getString(1).toDouble(),
@@ -179,49 +121,122 @@ class CandleRepository {
                     closeTime = item.getLong(6)
                 )
             }
-            CandleSeries(symbol = symbol.uppercase(), interval = interval, candles = candles)
-        }
-    }
 
-    suspend fun getBitpinCandles(
-        symbol: String,
-        interval: String,
-        limit: Int = 200,
-        forceRefresh: Boolean = false
-    ): CandleSeries = cached("bitpin:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
-        fetchBitpinCandles(symbol, interval, limit)
-    }
-
-    private suspend fun fetchBitpinCandles(
-        symbol: String,
-        interval: String,
-        limit: Int
-    ): CandleSeries = withContext(Dispatchers.IO) {
-        val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
-            ?: error("تایم‌فریم پشتیبانی نمی‌شود")
-        val end = System.currentTimeMillis() / 1000L
-        val start = end - (intervalMillis / 1000L) * limit
-        val url = (BITPIN_API_BASE_URL + "/api/v1/mkt/candles/").toHttpUrl().newBuilder()
-            .addQueryParameter("symbol", bitpinMarketSymbol(symbol))
-            .addQueryParameter("res", bitpinResolution(interval))
-            .addQueryParameter("from", start.toString())
-            .addQueryParameter("to", end.toString())
-            .build()
-        val request = okhttp3.Request.Builder().url(url).header("Accept", "application/json").build()
-        candleHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("خطای Bitpin: HTTP ${response.code}")
-            parseBitpinCandles(
-                response.body?.string() ?: error("پاسخ خالی از Bitpin"),
-                symbol,
-                interval,
-                start * 1000L,
-                end * 1000L
+            CandleSeries(
+                symbol = symbol.uppercase(),
+                interval = interval,
+                candles = candles
             )
         }
     }
 
+    suspend fun getNobitexCandles(
+        symbol: String,
+        interval: String,
+        limit: Int = 200,
+        forceRefresh: Boolean = false
+    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
+        fetchNobitexCandles(symbol, interval)
+    }
+
+    private suspend fun fetchNobitexCandles(
+        symbol: String,
+        interval: String
+    ): CandleSeries = withContext(Dispatchers.IO) {
+        val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
+            ?: error("تایم‌فریم پشتیبانی نمی‌شود")
+        val nowMillis = System.currentTimeMillis()
+        val startMillis = if (interval in NOBITEX_SHORT_TIMEFRAMES) {
+            nowMillis - NOBITEX_SHORT_LOOKBACK_MILLIS
+        } else {
+            HistoricalDateRange.lastSixCalendarMonths(nowMillis).startTimeMillis
+        }
+        val sliceMillis = intervalMillis * NOBITEX_REQUEST_CANDLES
+        val raw = mutableListOf<Candle>()
+        var rawCount = 0
+        var outOfRange = 0
+        var invalid = 0
+        var cursor = startMillis
+
+        while (cursor < nowMillis) {
+            val sliceEnd = minOf(cursor + sliceMillis, nowMillis)
+            val url = "https://apiv2.nobitex.ir/market/udf/history".toHttpUrl().newBuilder()
+                .addQueryParameter("symbol", marketSymbol(symbol))
+                .addQueryParameter("resolution", nobitexResolution(interval))
+                .addQueryParameter("from", (cursor / 1000L).toString())
+                .addQueryParameter("to", ((sliceEnd - 1L) / 1000L).toString())
+                .addQueryParameter("page", "1")
+                .build()
+            val request = Request.Builder().url(url).header("Accept", "application/json").build()
+            candleHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) error("خطای Nobitex: HTTP ${response.code}")
+                val json = org.json.JSONObject(response.body?.string() ?: error("پاسخ خالی از Nobitex"))
+                when (json.optString("s")) {
+                    "no_data" -> Unit
+                    "ok" -> {
+                        val times = json.getJSONArray("t")
+                        val opens = json.getJSONArray("o")
+                        val highs = json.getJSONArray("h")
+                        val lows = json.getJSONArray("l")
+                        val closes = json.getJSONArray("c")
+                        val volumes = json.getJSONArray("v")
+                        val lengths = listOf(times.length(), opens.length(), highs.length(), lows.length(), closes.length(), volumes.length())
+                        if (lengths.distinct().size != 1) error("آرایه‌های OHLCV نوبیتکس طول یکسان ندارند.")
+                        if (times.length() > NOBITEX_MAX_RESPONSE_CANDLES) error("نوبیتکس بیش از سقف ۵۰۰ کندل در یک درخواست برگرداند.")
+                        rawCount += times.length()
+                        for (i in 0 until times.length()) {
+                            val openTime = times.getLong(i) * 1000L
+                            if (openTime < startMillis || openTime >= nowMillis) {
+                                outOfRange++
+                                continue
+                            }
+                            val item = Candle(
+                                openTime, opens.getDouble(i), highs.getDouble(i), lows.getDouble(i),
+                                closes.getDouble(i), volumes.getDouble(i), openTime + intervalMillis - 1L
+                            )
+                            val valid = item.open.isFinite() && item.high.isFinite() && item.low.isFinite() &&
+                                item.close.isFinite() && item.volume.isFinite() && item.volume >= 0.0 &&
+                                item.high >= maxOf(item.open, item.close) &&
+                                item.low <= minOf(item.open, item.close) && item.high >= item.low
+                            if (valid) raw += item else invalid++
+                        }
+                    }
+                    else -> error("خطای داده Nobitex: " + json.optString("errmsg").ifBlank { json.optString("s") })
+                }
+            }
+            cursor = sliceEnd
+            if (cursor < nowMillis) delay(NOBITEX_INTER_PAGE_DELAY_MS)
+        }
+
+        val sorted = raw.sortedBy { it.openTime }
+        val candles = sorted.groupBy { it.openTime }.values.map { it.last() }.sortedBy { it.openTime }
+        val duplicatesRemoved = sorted.size - candles.size
+        var missingIntervals = 0
+        var irregularGaps = 0
+        candles.zipWithNext().forEach { (previous, next) ->
+            val delta = next.openTime - previous.openTime
+            if (delta > intervalMillis) {
+                missingIntervals += ((delta / intervalMillis) - 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (delta % intervalMillis != 0L) irregularGaps++
+            } else if (delta <= 0L || delta % intervalMillis != 0L) irregularGaps++
+        }
+        CandleSeries(
+            symbol = symbol.uppercase(), interval = interval, candles = candles,
+            quality = CandleSeriesQuality(rawCount, duplicatesRemoved, invalid, outOfRange, missingIntervals, irregularGaps)
+        )
+    }
+
+    private fun marketSymbol(symbol: String): String {
+        val normalized = symbol.uppercase().replace("/", "").trim()
+        return if (normalized.endsWith("USDT")) normalized else normalized + "USDT"
+    }
+
     companion object {
         private const val CACHE_TTL_MS = 15_000L
+        private const val NOBITEX_REQUEST_CANDLES = 450L
+        private const val NOBITEX_MAX_RESPONSE_CANDLES = 500
+        private const val NOBITEX_INTER_PAGE_DELAY_MS = 1_050L
         private val requestCache = ConcurrentHashMap<String, CachedRequest>()
     }
 }
+

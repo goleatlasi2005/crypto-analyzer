@@ -13,13 +13,13 @@ class TimeframeRestorationTest {
     }
 
     @Test
-    fun bitpinUsesSupportedTimeframeResolutionStrings() {
-        assertEquals("5m", bitpinResolution("5m"))
-        assertEquals("15m", bitpinResolution("15m"))
-        assertEquals("30m", bitpinResolution("30m"))
-        assertEquals("1h", bitpinResolution("1h"))
-        assertEquals("4h", bitpinResolution("4h"))
-        assertEquals("1d", bitpinResolution("1d"))
+    fun nobitexUsesThirtyMinuteResolution() {
+        assertEquals("5", nobitexResolution("5m"))
+        assertEquals("15", nobitexResolution("15m"))
+        assertEquals("30", nobitexResolution("30m"))
+        assertEquals("60", nobitexResolution("1h"))
+        assertEquals("240", nobitexResolution("4h"))
+        assertEquals("D", nobitexResolution("1d"))
     }
 
     @Test
@@ -60,8 +60,8 @@ class TimeframeRestorationTest {
     }
 
     @Test
-    fun weeklyTimeframeIsNotSupportedByBitpinImporter() {
-        val result = runCatching { bitpinResolution("1w") }
+    fun weeklyTimeframeIsNoLongerSupportedByNobitex() {
+        val result = runCatching { nobitexResolution("1w") }
         assertEquals(true, result.isFailure)
     }
     @Test

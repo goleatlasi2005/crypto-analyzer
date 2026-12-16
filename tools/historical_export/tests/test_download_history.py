@@ -52,8 +52,8 @@ class HistoryExportTests(unittest.TestCase):
         )
 
 
-    def test_bitpin_fetch_splits_windows_below_api_limit(self):
-        for frame, days in (("5m", 10), ("15m", 14), ("30m", 14)):
+    def test_nobitex_fetch_splits_windows_below_api_limit(self):
+        for frame, days, expected_requests in (("5m", 10, 7), ("15m", 14, 3), ("30m", 14, 2)):
             with self.subTest(frame=frame):
                 interval = module.FRAMES[frame][0]
                 start = 1_800_000_000_000
@@ -64,35 +64,52 @@ class HistoryExportTests(unittest.TestCase):
                     query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
                     left = int(query["from"][0]) * 1000
                     right = (int(query["to"][0]) + 1) * 1000
-                    self.assertEqual("BTC_USDT", query["symbol"][0])
+                    self.assertEqual(["1"], query["page"])
                     calls.append((left, right))
-                    return [
-                        {"ts": stamp // 1000, "open": "10", "high": "12",
-                         "low": "9", "close": "11", "volume": "100"}
-                        for stamp in range(left, right, interval)
-                    ]
+                    stamps = list(range(left, right, interval))
+                    return {
+                        "s": "ok",
+                        "t": [stamp // 1000 for stamp in stamps],
+                        "o": [10.0] * len(stamps),
+                        "h": [12.0] * len(stamps),
+                        "l": [9.0] * len(stamps),
+                        "c": [11.0] * len(stamps),
+                        "v": [100.0] * len(stamps),
+                    }
 
                 with patch.object(module, "http_json", side_effect=fake_http), patch.object(module.time, "sleep"):
-                    rows, requests_made = module.fetch_bitpin("BTCUSDT", frame, start, end)
+                    rows, requests_made = module.fetch_nobitex("BTCUSDT", frame, start, end)
 
                 expected_rows = (end - start) // interval
+                self.assertEqual(expected_requests, requests_made)
+                self.assertEqual(expected_requests, len(calls))
                 self.assertEqual(expected_rows, len(rows))
-                self.assertEqual(len(calls), requests_made)
                 self.assertLessEqual(max((b - a) // interval for a, b in calls),
-                                     module.BITPIN_REQUEST_CANDLES)
+                                     module.NOBITEX_REQUEST_CANDLES)
                 self.assertEqual(start, rows[0][0])
                 self.assertEqual(end - interval, rows[-1][0])
 
-    def test_bitpin_rejects_candles_outside_requested_slice(self):
+    def test_nobitex_rejects_candles_outside_requested_slice(self):
         interval = module.FRAMES["5m"][0]
         start = 1_800_000_000_000
-        payload = [{
-            "ts": (start - interval) // 1000,
-            "open": "10", "high": "12", "low": "9", "close": "11", "volume": "100"
-        }]
+        payload = {
+            "s": "ok", "t": [(start - interval) // 1000],
+            "o": [10.0], "h": [12.0], "l": [9.0], "c": [11.0], "v": [100.0],
+        }
         with patch.object(module, "http_json", return_value=payload):
             with self.assertRaisesRegex(RuntimeError, "outside the requested time slice"):
-                module.fetch_bitpin("BTCUSDT", "5m", start, start + interval)
+                module.fetch_nobitex("BTCUSDT", "5m", start, start + interval)
+
+    def test_nobitex_history_ranges_are_timeframe_specific_and_binance_is_unchanged(self):
+        day = 86_400_000
+        start = 0
+        end = 20 * day
+        for frame in ("5m", "15m", "30m"):
+            self.assertEqual((end - 7 * day, end), module.series_history_range("nobitex", frame, start, end))
+        for frame in ("1h", "4h", "1d"):
+            self.assertEqual((start, end), module.series_history_range("nobitex", frame, start, end))
+        for frame in module.FRAMES:
+            self.assertEqual((start, end), module.series_history_range("binance", frame, start, end))
 
     def test_low_historical_coverage_is_a_failure(self):
         with self.assertRaisesRegex(RuntimeError, "only 3.61%"):

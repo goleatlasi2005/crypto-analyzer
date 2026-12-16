@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download six months of BTC/ETH candles from Binance and Bitpin into one ZIP.
+"""Download six months of BTC/ETH candles from Binance and Nobitex into one ZIP.
 
 Python 3.10+, standard library only. No API keys are required.
 """
@@ -28,11 +28,12 @@ FRAMES = {
     "1d": (86_400_000, "D", 0),
 }
 BINANCE_LIMIT = 1000
-BITPIN_LIMIT = 10_000
-BITPIN_REQUEST_CANDLES = 9_500
+NOBITEX_LIMIT = 500
+NOBITEX_REQUEST_CANDLES = 450
 MIN_COVERAGE_PERCENT = 95.0
+NOBITEX_SHORT_LOOKBACK_MS = 7 * 86_400_000
+NOBITEX_SHORT_TIMEFRAMES = {"5m", "15m", "30m"}
 USER_AGENT = "CryptoAnalyzerHistoricalExport/1.0"
-BITPIN_API_BASE_URL = "https://api.bitpin.ir"
 
 
 def shift_month(day: date, months: int) -> date:
@@ -107,47 +108,58 @@ def fetch_binance(symbol: str, frame: str, start: int, end: int):
     return result, pages
 
 
-def fetch_bitpin(symbol: str, frame: str, start: int, end: int):
-    """Fetch bounded Bitpin OHLCV windows; the public API accepts Unix seconds."""
-    interval = FRAMES[frame][0]
+def fetch_nobitex(symbol: str, frame: str, start: int, end: int):
+    """Fetch bounded time slices so no request depends on ambiguous page offsets.
+
+    Nobitex documents a 500-candle response cap and a page parameter for older
+    candles. Keeping each from/to slice below that cap makes page=1 sufficient
+    and prevents a server that ignores/reshapes page offsets from silently
+    returning only the newest portion of a much larger requested window.
+    """
+    interval, resolution, _ = FRAMES[frame]
     result = []
     requests_made = 0
-    slice_ms = interval * BITPIN_REQUEST_CANDLES
+    slice_ms = interval * NOBITEX_REQUEST_CANDLES
     cursor = start
-    market_symbol = symbol.removesuffix("USDT") + "_USDT"
     while cursor < end:
         slice_end = min(cursor + slice_ms, end)
         query = urllib.parse.urlencode({
-            "symbol": market_symbol, "res": frame,
-            "from": cursor // 1000, "to": (slice_end - 1) // 1000,
+            "symbol": symbol, "resolution": resolution,
+            "from": cursor // 1000, "to": (slice_end - 1) // 1000, "page": 1,
         })
-        payload = http_json(BITPIN_API_BASE_URL + "/api/v1/mkt/candles/?" + query)
+        payload = http_json("https://apiv2.nobitex.ir/market/udf/history?" + query)
         requests_made += 1
-        if not isinstance(payload, list):
-            raise RuntimeError("Bitpin candles response is not a JSON list")
-        if len(payload) > BITPIN_LIMIT:
-            raise RuntimeError("Bitpin exceeded its documented 10,000-candle response limit")
-        for item in payload:
-            stamp = item.get("ts")
-            if stamp is None:
-                if frame == "1d":
-                    raise RuntimeError("Bitpin daily candles must include ts; refusing ambiguous time fallback")
-                stamp = float(item["time"]) / 1000.0
-            open_ms = int(float(stamp) * 1000)
+        status = payload.get("s")
+        if status == "no_data":
+            cursor = slice_end
+            continue
+        if status != "ok":
+            raise RuntimeError("Nobitex response: " + str(payload.get("errmsg") or status))
+        arrays = [payload.get(k, []) for k in ("t", "o", "h", "l", "c", "v")]
+        if len({len(a) for a in arrays}) != 1:
+            raise RuntimeError("Nobitex returned arrays with inconsistent lengths")
+        if len(arrays[0]) > NOBITEX_LIMIT:
+            raise RuntimeError("Nobitex exceeded its documented 500-candle response limit")
+        for i, stamp in enumerate(arrays[0]):
+            open_ms = int(stamp) * 1000
             if not cursor <= open_ms < slice_end:
                 raise RuntimeError(
-                    "Bitpin returned a candle outside the requested time slice; "
+                    "Nobitex returned a candle outside the requested time slice; "
                     "refusing to count it as coverage"
                 )
-            result.append((
-                open_ms, open_ms + interval - 1, float(item["open"]),
-                float(item["high"]), float(item["low"]), float(item["close"]),
-                float(item["volume"])
-            ))
+            result.append((open_ms, open_ms + interval - 1, float(arrays[1][i]),
+                           float(arrays[2][i]), float(arrays[3][i]), float(arrays[4][i]),
+                           float(arrays[5][i])))
         cursor = slice_end
         if cursor < end:
-            time.sleep(0.25)
+            time.sleep(1.05)
     return result, requests_made
+
+
+def series_history_range(exchange: str, frame: str, start_ms: int, end_ms: int):
+    if exchange == "nobitex" and frame in NOBITEX_SHORT_TIMEFRAMES:
+        return max(start_ms, end_ms - NOBITEX_SHORT_LOOKBACK_MS), end_ms
+    return start_ms, end_ms
 
 
 def require_minimum_coverage(metrics, minimum=MIN_COVERAGE_PERCENT):
@@ -227,17 +239,18 @@ def main():
         "months": args.months, "symbols": list(SYMBOLS), "timeframes": list(FRAMES),
         "notes": [
             "All timestamps are UTC milliseconds.",
-            "5m data is partitioned into 10-day logical windows; Bitpin requests are subdivided to at most 9,500 expected candles per request.",
-            "15m and 30m data are partitioned into 14-day logical windows; Bitpin requests are subdivided to at most 9,500 expected candles per request.",
-            "1h, 4h and 1d data are partitioned into calendar-month windows; Bitpin requests remain below its 10,000-candle response cap.",
-            "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
+            "5m data is partitioned into 10-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
+            "15m and 30m data are partitioned into 14-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
+            "1h, 4h and 1d data are partitioned into calendar-month windows; Nobitex requests remain below its 500-candle response cap.",
+            "Nobitex uses one week for 5m/15m/30m and six months for 1h/4h/1d; Binance retains six months for all frames.",
+            "No candles are synthesized to fill gaps. Coverage is measured against each series requested range.",
             "A series with an API error is marked failed; the report never treats it as complete."
         ],
         "series": []
     }
     total = len(SYMBOLS) * 2 * len(FRAMES)
     done = 0
-    for exchange in ("binance", "bitpin"):
+    for exchange in ("binance", "nobitex"):
         for symbol in SYMBOLS:
             for frame, (interval, _, window_days) in FRAMES.items():
                 done += 1
@@ -246,16 +259,17 @@ def main():
                 pages = 0
                 filename = None
                 metrics = {}
+                series_start_ms, series_end_ms = series_history_range(exchange, frame, start_ms, end_ms)
                 try:
-                    for part_start, part_end in chunks(start_ms, end_ms, window_days):
+                    for part_start, part_end in chunks(series_start_ms, series_end_ms, window_days):
                         if exchange == "binance":
                             rows, count = fetch_binance(symbol, frame, part_start, part_end)
                         else:
-                            rows, count = fetch_bitpin(symbol, frame, part_start, part_end)
+                            rows, count = fetch_nobitex(symbol, frame, part_start, part_end)
                         all_rows.extend(rows)
                         pages += count
                     filename = f"{exchange}_{symbol}_{frame}.csv"
-                    metrics = audit_and_write(all_rows, interval, start_ms, end_ms,
+                    metrics = audit_and_write(all_rows, interval, series_start_ms, series_end_ms,
                                                work / filename, now_ms)
                     require_minimum_coverage(metrics)
                     status = "success"
@@ -267,6 +281,8 @@ def main():
                 report["series"].append({
                     "exchange": exchange, "symbol": symbol, "timeframe": frame,
                     "status": status, "api_pages": pages, "csv_file": filename,
+                    "history_start_utc": datetime.fromtimestamp(series_start_ms / 1000, timezone.utc).isoformat(),
+                    "history_end_exclusive_utc": datetime.fromtimestamp(series_end_ms / 1000, timezone.utc).isoformat(),
                     "errors": errors, **metrics
                 })
     (work / "audit_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
