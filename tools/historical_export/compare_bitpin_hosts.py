@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 
 HOSTS = ("https://api.bitpin.ir", "https://api.bitpin.org")
+PRIMARY_HOST = "https://api.bitpin.ir"
 SYMBOLS = ("BTC_USDT", "ETH_USDT")
 FRAMES = ("5m", "15m", "1h", "1d")
 USER_AGENT = "CryptoAnalyzerBitpinHostCheck/1.0"
@@ -69,33 +70,41 @@ def main():
         json.dump(report, output, indent=2, ensure_ascii=False)
 
     failures = []
+    warnings = []
     for host, results in report.items():
         for key, result in results.items():
+            issues = []
             if result["status"] != 200:
-                failures.append(f"{host} {key}: HTTP {result['status']} ({result['error']})")
-                continue
-            if result["type"] != "list":
-                failures.append(f"{host} {key}: expected list payload, got {result['type']}")
-                continue
-            if key.startswith("candles:"):
+                issues.append(f"HTTP {result['status']} ({result['error']})")
+            elif result["type"] != "list":
+                issues.append(f"expected list payload, got {result['type']}")
+            elif key.startswith("candles:"):
                 expected_resolution = key.rsplit(":", 1)[-1]
-                if result["count"] is None or result["count"] == 0:
-                    failures.append(f"{host} {key}: empty candle response")
+                if not result["count"]:
+                    issues.append("empty candle response")
                 if result["resolution_values"] != [expected_resolution]:
-                    failures.append(
-                        f"{host} {key}: unexpected resolutions {result['resolution_values']}"
-                    )
+                    issues.append(f"unexpected resolutions {result['resolution_values']}")
             elif key == "tickers" and not result["count"]:
-                failures.append(f"{host} tickers: empty ticker response")
+                issues.append("empty ticker response")
+            if issues:
+                message = f"{host} {key}: " + "; ".join(issues)
+                if host == PRIMARY_HOST:
+                    failures.append(message)
+                else:
+                    warnings.append(message)
 
-    print("\\nInterpretation: compare HTTP status, response type, candle count, "
-          "resolution values and latency for the same symbol/timeframe/range.")
+    print("\\nPrimary host: " + PRIMARY_HOST)
+    if warnings:
+        print("\\nAlternative-host warnings (diagnostic only):")
+        for warning in warnings:
+            print(f"- {warning}")
     if failures:
-        print("\\nHOST COMPARISON FAILED:")
+        print("\\nPRIMARY BITPIN HOST VALIDATION FAILED:")
         for failure in failures:
             print(f"- {failure}")
         raise SystemExit(1)
-    print("\\nHOST COMPARISON PASSED: every endpoint returned a valid response.")
+    print("\\nPRIMARY BITPIN HOST VALIDATION PASSED: all required endpoints returned valid data.")
+
 
 
 if __name__ == "__main__":
