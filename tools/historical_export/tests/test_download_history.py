@@ -77,7 +77,7 @@ class HistoryExportTests(unittest.TestCase):
                         "v": [100.0] * len(stamps),
                     }
 
-                with patch.object(module, "http_json", side_effect=fake_http):
+                with patch.object(module, "http_json", side_effect=fake_http), patch.object(module.time, "sleep"):
                     rows, requests_made = module.fetch_nobitex("BTCUSDT", frame, start, end)
 
                 expected_rows = (end - start) // interval
