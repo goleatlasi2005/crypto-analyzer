@@ -3,6 +3,7 @@ package com.cryptoanalyzer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
+import android.content.Context
 
 data class ExchangeAnalysis(
     val exchange: String,
@@ -16,7 +17,8 @@ data class ExchangeAnalysis(
 )
 
 class AnalysisRepository(
-    private val candleRepository: CandleRepository = CandleRepository()
+    private val candleRepository: CandleRepository = CandleRepository(),
+    private val nobitexCache: NobitexAnalysisCache? = null
 ) {
     suspend fun analyze(
         symbol: String,
@@ -30,12 +32,83 @@ class AnalysisRepository(
         }
 
         val nobitexTask = async {
-            fetchExchange("Nobitex", symbol, timeframe) {
-                candleRepository.getNobitexCandles(symbol, timeframe, forceRefresh)
-            }
+            fetchNobitex(symbol, timeframe, forceRefresh)
         }
 
         listOf(binanceTask.await(), nobitexTask.await())
+    }
+
+    private suspend fun fetchNobitex(
+        symbol: String,
+        timeframe: String,
+        forceRefresh: Boolean
+    ): ExchangeAnalysis {
+        val previous = nobitexCache?.load(symbol, timeframe)
+        return try {
+            val series = candleRepository.getNobitexCandles(
+                symbol = symbol,
+                interval = timeframe,
+                previousSeries = previous?.series,
+                forceRefresh = forceRefresh
+            )
+            val now = System.currentTimeMillis()
+            val completed = SignalEngine.closedCandles(series.candles, now)
+            val previousCompleted = previous?.let {
+                SignalEngine.closedCandles(it.series.candles, now)
+            }
+            val unchanged = previous != null && previousCompleted == completed
+            val signal = if (unchanged) previous?.signal else SignalEngine.analyze(series.candles, now)
+            val lastCloseTime = completed.lastOrNull()?.closeTime
+            val analysisError = when {
+                completed.size < 60 ->
+                    "داده دریافت شد، اما فقط ${completed.size} کندل بسته‌شده معتبر وجود دارد؛ حداقل ۶۰ کندل لازم است."
+                signal == null ->
+                    "۶۰ کندل یا بیشتر دریافت شد، اما محاسبه یکی از اندیکاتورها نتیجه معتبر نداد."
+                else -> null
+            }
+            val result = ExchangeAnalysis(
+                exchange = "Nobitex",
+                symbol = symbol,
+                timeframe = timeframe,
+                candles = series.candles,
+                signal = signal,
+                lastCandleTime = lastCloseTime,
+                dataQuality = series.quality,
+                error = analysisError
+            )
+            nobitexCache?.save(
+                NobitexAnalysisSnapshot(
+                    series = series,
+                    signal = signal,
+                    lastAnalyzedCloseTime = lastCloseTime
+                )
+            )
+            result
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            if (previous != null) {
+                ExchangeAnalysis(
+                    exchange = "Nobitex",
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    candles = previous.series.candles,
+                    signal = previous.signal,
+                    lastCandleTime = previous.lastAnalyzedCloseTime,
+                    dataQuality = previous.series.quality,
+                    error = "به‌روزرسانی جدید انجام نشد؛ آخرین تحلیل ذخیره‌شده نمایش داده می‌شود. ${error.message.orEmpty()}"
+                )
+            } else {
+                ExchangeAnalysis(
+                    exchange = "Nobitex",
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    candles = emptyList(),
+                    signal = null,
+                    lastCandleTime = null,
+                    error = error.message ?: "خطای نامشخص در دریافت داده"
+                )
+            }
+        }
     }
 
     private suspend fun fetchExchange(

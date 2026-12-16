@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,7 +29,8 @@ private val analysisPurple = Color(0xFFB68CFF)
 fun AnalysisScreen(symbol: String) {
 
     val scope = rememberCoroutineScope()
-    val multiRepository = remember { MultiTimeframeAnalysisRepository() }
+    val appContext = LocalContext.current.applicationContext
+    val multiRepository = remember(appContext) { MultiTimeframeAnalysisRepository(appContext) }
 
     var timeframe by remember { mutableStateOf("1h") }
     var supportTimeframe by remember { mutableStateOf("5m") }

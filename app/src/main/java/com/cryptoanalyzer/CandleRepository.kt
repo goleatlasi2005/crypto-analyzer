@@ -15,6 +15,40 @@ private val candleHttpClient = OkHttpClient()
 internal const val NOBITEX_SHORT_LOOKBACK_MILLIS = 7L * 24L * 60L * 60L * 1_000L
 internal val NOBITEX_SHORT_TIMEFRAMES = setOf("5m", "15m", "30m")
 
+internal data class NobitexFetchRange(val startMillis: Long, val endMillis: Long)
+
+internal fun buildNobitexFetchRanges(
+    historyStartMillis: Long,
+    endMillis: Long,
+    intervalMillis: Long,
+    cachedCandles: List<Candle>
+): List<NobitexFetchRange> {
+    require(intervalMillis > 0L && endMillis > historyStartMillis)
+    val existing = cachedCandles.sortedBy { it.openTime }
+        .filter { it.openTime >= historyStartMillis && it.openTime < endMillis }
+    val ranges = mutableListOf<NobitexFetchRange>()
+    fun appendChunks(from: Long, until: Long) {
+        var cursor = from
+        val chunkMillis = intervalMillis * 450L
+        while (cursor < until) {
+            val next = minOf(cursor + chunkMillis, until)
+            ranges += NobitexFetchRange(cursor, next)
+            cursor = next
+        }
+    }
+    if (existing.isEmpty()) {
+        appendChunks(historyStartMillis, endMillis)
+    } else {
+        val first = existing.first().openTime
+        if (first > historyStartMillis + intervalMillis) {
+            appendChunks(historyStartMillis, first)
+        }
+        val last = existing.last().openTime
+        appendChunks(maxOf(historyStartMillis, last - intervalMillis), endMillis)
+    }
+    return ranges
+}
+
 /** The analysis request itself fetches the complete timeframe-specific Nobitex history. */
 internal fun nobitexHistoryRange(interval: String, nowMillis: Long): HistoricalDateRange {
     require(interval in HistoricalCandleRequest.TIMEFRAME_MILLIS) { "تایم‌فریم پشتیبانی نمی‌شود" }
@@ -145,41 +179,50 @@ class CandleRepository {
     suspend fun getNobitexCandles(
         symbol: String,
         interval: String,
+        previousSeries: CandleSeries? = null,
         forceRefresh: Boolean = false
     ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval", forceRefresh) {
-        fetchNobitexCandles(symbol, interval)
+        fetchNobitexCandles(symbol, interval, previousSeries)
     }
 
-    // Nobitex UDF history is fetched in bounded windows below its 500-candle response cap.
+    /**
+     * First request downloads the configured lookback. Later requests fetch only
+     * the tail since the last cached candle (with one-candle overlap), while
+     * retaining and merging the persisted history.
+     */
     private suspend fun fetchNobitexCandles(
         symbol: String,
-        interval: String
+        interval: String,
+        previousSeries: CandleSeries?
     ): CandleSeries = withContext(Dispatchers.IO) {
         val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
             ?: error("تایم‌فریم پشتیبانی نمی‌شود")
         val nowMillis = System.currentTimeMillis()
-        val historyRange = nobitexHistoryRange(interval, nowMillis)
-        val startMillis = historyRange.startTimeMillis
-        val sliceMillis = intervalMillis * NOBITEX_REQUEST_CANDLES
-        val raw = mutableListOf<Candle>()
+        val historyStartMillis = nobitexHistoryRange(interval, nowMillis).startTimeMillis
+        val cachedCandles = previousSeries?.candles.orEmpty()
+            .filter { it.openTime >= historyStartMillis && it.openTime < nowMillis }
+        val ranges = buildNobitexFetchRanges(
+            historyStartMillis, nowMillis, intervalMillis, cachedCandles
+        )
+        val downloaded = mutableListOf<Candle>()
         var rawCount = 0
         var outOfRange = 0
         var invalid = 0
-        var cursor = startMillis
 
-        while (cursor < nowMillis) {
-            val sliceEnd = minOf(cursor + sliceMillis, nowMillis)
+        ranges.forEachIndexed { rangeIndex, range ->
             val url = "https://apiv2.nobitex.ir/market/udf/history".toHttpUrl().newBuilder()
                 .addQueryParameter("symbol", marketSymbol(symbol))
                 .addQueryParameter("resolution", nobitexResolution(interval))
-                .addQueryParameter("from", (cursor / 1000L).toString())
-                .addQueryParameter("to", ((sliceEnd - 1L) / 1000L).toString())
+                .addQueryParameter("from", (range.startMillis / 1000L).toString())
+                .addQueryParameter("to", ((range.endMillis - 1L) / 1000L).toString())
                 .addQueryParameter("page", "1")
                 .build()
             val request = Request.Builder().url(url).header("Accept", "application/json").build()
             candleHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("خطای Nobitex: HTTP ${response.code}")
-                val json = org.json.JSONObject(response.body?.string() ?: error("پاسخ خالی از Nobitex"))
+                val json = org.json.JSONObject(
+                    response.body?.string() ?: error("پاسخ خالی از Nobitex")
+                )
                 when (json.optString("s")) {
                     "no_data" -> Unit
                     "ok" -> {
@@ -189,49 +232,79 @@ class CandleRepository {
                         val lows = json.getJSONArray("l")
                         val closes = json.getJSONArray("c")
                         val volumes = json.getJSONArray("v")
-                        val lengths = listOf(times.length(), opens.length(), highs.length(), lows.length(), closes.length(), volumes.length())
-                        if (lengths.distinct().size != 1) error("آرایه‌های OHLCV نوبیتکس طول یکسان ندارند.")
-                        if (times.length() > NOBITEX_MAX_RESPONSE_CANDLES) error("نوبیتکس بیش از سقف ۵۰۰ کندل در یک درخواست برگرداند.")
+                        val lengths = listOf(
+                            times.length(), opens.length(), highs.length(),
+                            lows.length(), closes.length(), volumes.length()
+                        )
+                        if (lengths.distinct().size != 1) {
+                            error("آرایه‌های OHLCV نوبیتکس طول یکسان ندارند.")
+                        }
+                        if (times.length() > NOBITEX_MAX_RESPONSE_CANDLES) {
+                            error("نوبیتکس بیش از سقف ۵۰۰ کندل در یک درخواست برگرداند.")
+                        }
                         rawCount += times.length()
                         for (i in 0 until times.length()) {
                             val openTime = times.getLong(i) * 1000L
-                            if (openTime < startMillis || openTime >= nowMillis) {
+                            if (openTime < historyStartMillis || openTime >= nowMillis) {
                                 outOfRange++
                                 continue
                             }
                             val item = Candle(
-                                openTime, opens.getDouble(i), highs.getDouble(i), lows.getDouble(i),
-                                closes.getDouble(i), volumes.getDouble(i), openTime + intervalMillis - 1L
+                                openTime = openTime,
+                                open = opens.getDouble(i),
+                                high = highs.getDouble(i),
+                                low = lows.getDouble(i),
+                                close = closes.getDouble(i),
+                                volume = volumes.getDouble(i),
+                                closeTime = openTime + intervalMillis - 1L
                             )
-                            val valid = item.open.isFinite() && item.high.isFinite() && item.low.isFinite() &&
-                                item.close.isFinite() && item.volume.isFinite() && item.volume >= 0.0 &&
+                            val valid = item.open.isFinite() && item.high.isFinite() &&
+                                item.low.isFinite() && item.close.isFinite() &&
+                                item.volume.isFinite() && item.volume >= 0.0 &&
                                 item.high >= maxOf(item.open, item.close) &&
-                                item.low <= minOf(item.open, item.close) && item.high >= item.low
-                            if (valid) raw += item else invalid++
+                                item.low <= minOf(item.open, item.close) &&
+                                item.high >= item.low
+                            if (valid) downloaded += item else invalid++
                         }
                     }
-                    else -> error("خطای داده Nobitex: " + json.optString("errmsg").ifBlank { json.optString("s") })
+                    else -> error(
+                        "خطای داده Nobitex: " +
+                            json.optString("errmsg").ifBlank { json.optString("s") }
+                    )
                 }
             }
-            cursor = sliceEnd
-            if (cursor < nowMillis) delay(NOBITEX_INTER_PAGE_DELAY_MS)
+            if (rangeIndex < ranges.lastIndex) delay(NOBITEX_INTER_PAGE_DELAY_MS)
         }
 
-        val sorted = raw.sortedBy { it.openTime }
-        val candles = sorted.groupBy { it.openTime }.values.map { it.last() }.sortedBy { it.openTime }
-        val duplicatesRemoved = sorted.size - candles.size
+        val combined = (cachedCandles + downloaded).sortedBy { it.openTime }
+        val candles = combined.groupBy { it.openTime }.values
+            .map { duplicates -> duplicates.last() }
+            .sortedBy { it.openTime }
+        val duplicatesRemoved = combined.size - candles.size
         var missingIntervals = 0
         var irregularGaps = 0
         candles.zipWithNext().forEach { (previous, next) ->
             val delta = next.openTime - previous.openTime
             if (delta > intervalMillis) {
-                missingIntervals += ((delta / intervalMillis) - 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                missingIntervals += ((delta / intervalMillis) - 1L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 if (delta % intervalMillis != 0L) irregularGaps++
-            } else if (delta <= 0L || delta % intervalMillis != 0L) irregularGaps++
+            } else if (delta <= 0L || delta % intervalMillis != 0L) {
+                irregularGaps++
+            }
         }
         CandleSeries(
-            symbol = symbol.uppercase(), interval = interval, candles = candles,
-            quality = CandleSeriesQuality(rawCount, duplicatesRemoved, invalid, outOfRange, missingIntervals, irregularGaps)
+            symbol = symbol.uppercase(),
+            interval = interval,
+            candles = candles,
+            quality = CandleSeriesQuality(
+                rawCandlesReceived = cachedCandles.size + rawCount,
+                duplicateCandlesRemoved = duplicatesRemoved,
+                invalidCandlesRemoved = invalid,
+                outOfRangeCandlesRemoved = outOfRange,
+                missingIntervals = missingIntervals,
+                irregularGaps = irregularGaps
+            )
         )
     }
 

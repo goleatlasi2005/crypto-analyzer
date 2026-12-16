@@ -1,5 +1,6 @@
 package com.cryptoanalyzer
 
+import android.content.Context
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
@@ -32,6 +33,9 @@ data class ExchangeMultiTimeframeAnalysis(
 class MultiTimeframeAnalysisRepository(
     private val analysisRepository: AnalysisRepository = AnalysisRepository()
 ) {
+    constructor(context: Context) : this(
+        AnalysisRepository(nobitexCache = NobitexAnalysisCache(context.applicationContext))
+    )
     companion object {
         internal val supportedTimeframes = listOf("5m", "15m", "30m", "1h", "4h", "1d")
         internal val shortTermTimeframes = listOf("5m", "15m", "30m")
