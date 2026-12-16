@@ -15,6 +15,17 @@ private val candleHttpClient = OkHttpClient()
 internal const val NOBITEX_SHORT_LOOKBACK_MILLIS = 7L * 24L * 60L * 60L * 1_000L
 internal val NOBITEX_SHORT_TIMEFRAMES = setOf("5m", "15m", "30m")
 
+/** The analysis request itself fetches the complete timeframe-specific Nobitex history. */
+internal fun nobitexHistoryRange(interval: String, nowMillis: Long): HistoricalDateRange {
+    require(interval in HistoricalCandleRequest.TIMEFRAME_MILLIS) { "تایم‌فریم پشتیبانی نمی‌شود" }
+    val start = if (interval in NOBITEX_SHORT_TIMEFRAMES) {
+        nowMillis - NOBITEX_SHORT_LOOKBACK_MILLIS
+    } else {
+        HistoricalDateRange.lastSixCalendarMonths(nowMillis).startTimeMillis
+    }
+    return HistoricalDateRange(startTimeMillis = start, endTimeExclusiveMillis = nowMillis)
+}
+
 internal fun nobitexResolution(interval: String): String = when (interval) {
     "5m" -> "5"
     "15m" -> "15"
@@ -134,9 +145,8 @@ class CandleRepository {
     suspend fun getNobitexCandles(
         symbol: String,
         interval: String,
-        limit: Int = 200,
         forceRefresh: Boolean = false
-    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
+    ): CandleSeries = cached("nobitex:${symbol.uppercase()}:$interval", forceRefresh) {
         fetchNobitexCandles(symbol, interval)
     }
 
@@ -148,11 +158,8 @@ class CandleRepository {
         val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
             ?: error("تایم‌فریم پشتیبانی نمی‌شود")
         val nowMillis = System.currentTimeMillis()
-        val startMillis = if (interval in NOBITEX_SHORT_TIMEFRAMES) {
-            nowMillis - NOBITEX_SHORT_LOOKBACK_MILLIS
-        } else {
-            HistoricalDateRange.lastSixCalendarMonths(nowMillis).startTimeMillis
-        }
+        val historyRange = nobitexHistoryRange(interval, nowMillis)
+        val startMillis = historyRange.startTimeMillis
         val sliceMillis = intervalMillis * NOBITEX_REQUEST_CANDLES
         val raw = mutableListOf<Candle>()
         var rawCount = 0

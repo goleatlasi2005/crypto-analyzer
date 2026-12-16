@@ -31,7 +31,7 @@ class AnalysisRepository(
 
         val nobitexTask = async {
             fetchExchange("Nobitex", symbol, timeframe) {
-                candleRepository.getNobitexCandles(symbol, timeframe, 200, forceRefresh)
+                candleRepository.getNobitexCandles(symbol, timeframe, forceRefresh)
             }
         }
 
