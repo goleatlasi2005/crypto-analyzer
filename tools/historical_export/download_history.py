@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download six months of BTC/ETH candles from Binance and Nobitex into one ZIP.
+"""Download six months of BTC/ETH candles from Binance and Bitpin into one ZIP.
 
 Python 3.10+, standard library only. No API keys are required.
 """
@@ -28,8 +28,8 @@ FRAMES = {
     "1d": (86_400_000, "D", 0),
 }
 BINANCE_LIMIT = 1000
-NOBITEX_LIMIT = 500
-NOBITEX_REQUEST_CANDLES = 450
+BITPIN_LIMIT = 10_000
+BITPIN_REQUEST_CANDLES = 9_500
 MIN_COVERAGE_PERCENT = 95.0
 USER_AGENT = "CryptoAnalyzerHistoricalExport/1.0"
 
@@ -106,51 +106,44 @@ def fetch_binance(symbol: str, frame: str, start: int, end: int):
     return result, pages
 
 
-def fetch_nobitex(symbol: str, frame: str, start: int, end: int):
-    """Fetch bounded time slices so no request depends on ambiguous page offsets.
-
-    Nobitex documents a 500-candle response cap and a page parameter for older
-    candles. Keeping each from/to slice below that cap makes page=1 sufficient
-    and prevents a server that ignores/reshapes page offsets from silently
-    returning only the newest portion of a much larger requested window.
-    """
-    interval, resolution, _ = FRAMES[frame]
+def fetch_bitpin(symbol: str, frame: str, start: int, end: int):
+    """Fetch bounded Bitpin OHLCV windows; the public API accepts Unix seconds."""
+    interval = FRAMES[frame][0]
     result = []
     requests_made = 0
-    slice_ms = interval * NOBITEX_REQUEST_CANDLES
+    slice_ms = interval * BITPIN_REQUEST_CANDLES
     cursor = start
+    market_symbol = symbol.removesuffix("USDT") + "_USDT"
     while cursor < end:
         slice_end = min(cursor + slice_ms, end)
         query = urllib.parse.urlencode({
-            "symbol": symbol, "resolution": resolution,
-            "from": cursor // 1000, "to": (slice_end - 1) // 1000, "page": 1,
+            "symbol": market_symbol, "res": frame,
+            "from": cursor // 1000, "to": (slice_end - 1) // 1000,
         })
-        payload = http_json("https://apiv2.nobitex.ir/market/udf/history?" + query)
+        payload = http_json("https://api.bitpin.org/api/v1/mkt/candles/?" + query)
         requests_made += 1
-        status = payload.get("s")
-        if status == "no_data":
-            cursor = slice_end
-            continue
-        if status != "ok":
-            raise RuntimeError("Nobitex response: " + str(payload.get("errmsg") or status))
-        arrays = [payload.get(k, []) for k in ("t", "o", "h", "l", "c", "v")]
-        if len({len(a) for a in arrays}) != 1:
-            raise RuntimeError("Nobitex returned arrays with inconsistent lengths")
-        if len(arrays[0]) > NOBITEX_LIMIT:
-            raise RuntimeError("Nobitex exceeded its documented 500-candle response limit")
-        for i, stamp in enumerate(arrays[0]):
-            open_ms = int(stamp) * 1000
+        if not isinstance(payload, list):
+            raise RuntimeError("Bitpin candles response is not a JSON list")
+        if len(payload) > BITPIN_LIMIT:
+            raise RuntimeError("Bitpin exceeded its documented 10,000-candle response limit")
+        for item in payload:
+            stamp = item.get("ts")
+            if stamp is None:
+                stamp = float(item["time"]) / 1000.0
+            open_ms = int(float(stamp) * 1000)
             if not cursor <= open_ms < slice_end:
                 raise RuntimeError(
-                    "Nobitex returned a candle outside the requested time slice; "
+                    "Bitpin returned a candle outside the requested time slice; "
                     "refusing to count it as coverage"
                 )
-            result.append((open_ms, open_ms + interval - 1, float(arrays[1][i]),
-                           float(arrays[2][i]), float(arrays[3][i]), float(arrays[4][i]),
-                           float(arrays[5][i])))
+            result.append((
+                open_ms, open_ms + interval - 1, float(item["open"]),
+                float(item["high"]), float(item["low"]), float(item["close"]),
+                float(item["volume"])
+            ))
         cursor = slice_end
         if cursor < end:
-            time.sleep(1.05)
+            time.sleep(0.25)
     return result, requests_made
 
 
@@ -231,9 +224,9 @@ def main():
         "months": args.months, "symbols": list(SYMBOLS), "timeframes": list(FRAMES),
         "notes": [
             "All timestamps are UTC milliseconds.",
-            "5m data is partitioned into 10-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
-            "15m and 30m data are partitioned into 14-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
-            "1h, 4h and 1d data are partitioned into calendar-month windows; Nobitex requests remain below its 500-candle response cap.",
+            "5m data is partitioned into 10-day logical windows; Bitpin requests are subdivided to at most 9,500 expected candles per request.",
+            "15m and 30m data are partitioned into 14-day logical windows; Bitpin requests are subdivided to at most 9,500 expected candles per request.",
+            "1h, 4h and 1d data are partitioned into calendar-month windows; Bitpin requests remain below its 10,000-candle response cap.",
             "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
             "A series with an API error is marked failed; the report never treats it as complete."
         ],
@@ -241,7 +234,7 @@ def main():
     }
     total = len(SYMBOLS) * 2 * len(FRAMES)
     done = 0
-    for exchange in ("binance", "nobitex"):
+    for exchange in ("binance", "bitpin"):
         for symbol in SYMBOLS:
             for frame, (interval, _, window_days) in FRAMES.items():
                 done += 1
@@ -255,7 +248,7 @@ def main():
                         if exchange == "binance":
                             rows, count = fetch_binance(symbol, frame, part_start, part_end)
                         else:
-                            rows, count = fetch_nobitex(symbol, frame, part_start, part_end)
+                            rows, count = fetch_bitpin(symbol, frame, part_start, part_end)
                         all_rows.extend(rows)
                         pages += count
                     filename = f"{exchange}_{symbol}_{frame}.csv"
