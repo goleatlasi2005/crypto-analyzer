@@ -35,16 +35,16 @@ fun AnalysisScreen(symbol: String) {
 
     var chartExpanded by remember { mutableStateOf(false) }
     var chartBinanceExpanded by remember(symbol) { mutableStateOf(false) }
-    var chartNobitexExpanded by remember(symbol) { mutableStateOf(false) }
+    var chartBitpinExpanded by remember(symbol) { mutableStateOf(false) }
     var supportExpanded by remember { mutableStateOf(false) }
     var supportBinanceExpanded by remember(symbol) { mutableStateOf(false) }
-    var supportNobitexExpanded by remember(symbol) { mutableStateOf(false) }
+    var supportBitpinExpanded by remember(symbol) { mutableStateOf(false) }
     var signalExpanded by remember(symbol) { mutableStateOf(false) }
     var signalBinanceExpanded by remember(symbol) { mutableStateOf(false) }
-    var signalNobitexExpanded by remember(symbol) { mutableStateOf(false) }
+    var signalBitpinExpanded by remember(symbol) { mutableStateOf(false) }
     var multiAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
     var binanceAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
-    var nobitexAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
+    var bitpinAnalysisExpanded by remember(symbol) { mutableStateOf(false) }
 
     var chartResults by remember {
         mutableStateOf<List<Pair<String, List<Candle>>>>(emptyList())
@@ -267,10 +267,10 @@ fun AnalysisScreen(symbol: String) {
                                 }
 
                                 val binanceChart = chartResults.firstOrNull { it.first == "Binance" }
-                                val nobitexChart = chartResults.firstOrNull { it.first == "Nobitex" }
+                                val bitpinChart = chartResults.firstOrNull { it.first == "Bitpin" }
                                 val binanceChartError = multiResults.firstOrNull { it.exchange == "Binance" }
                                     ?.timeframeSignals?.firstOrNull { it.timeframe == timeframe }?.error
-                                val nobitexChartError = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                val bitpinChartError = multiResults.firstOrNull { it.exchange == "Bitpin" }
                                     ?.timeframeSignals?.firstOrNull { it.timeframe == timeframe }?.error
 
                                 if (binanceChart != null) {
@@ -283,14 +283,14 @@ fun AnalysisScreen(symbol: String) {
                                     }, binanceChartError ?: "هنوز داده نمودار از Binance دریافت نشده است.")
                                 }
 
-                                if (nobitexChart != null) {
-                                    ChartSourceDrawer(nobitexChart, timeframe, chartNobitexExpanded) {
-                                        chartNobitexExpanded = !chartNobitexExpanded
+                                if (bitpinChart != null) {
+                                    ChartSourceDrawer(bitpinChart, timeframe, chartBitpinExpanded) {
+                                        chartBitpinExpanded = !chartBitpinExpanded
                                     }
                                 } else {
-                                    SourceStatusDrawer("Nobitex", chartNobitexExpanded, {
-                                        chartNobitexExpanded = !chartNobitexExpanded
-                                    }, nobitexChartError ?: "هنوز داده نمودار از Nobitex دریافت نشده است.")
+                                    SourceStatusDrawer("Bitpin", chartBitpinExpanded, {
+                                        chartBitpinExpanded = !chartBitpinExpanded
+                                    }, bitpinChartError ?: "هنوز داده نمودار از Bitpin دریافت نشده است.")
                                 }
                             }
                         }
@@ -389,10 +389,10 @@ fun AnalysisScreen(symbol: String) {
                                 }
 
                                 val binanceSupport = supportResults.firstOrNull { it.first == "Binance" }
-                                val nobitexSupport = supportResults.firstOrNull { it.first == "Nobitex" }
+                                val bitpinSupport = supportResults.firstOrNull { it.first == "Bitpin" }
                                 val binanceSupportError = multiResults.firstOrNull { it.exchange == "Binance" }
                                     ?.timeframeSignals?.firstOrNull { it.timeframe == supportTimeframe }?.error
-                                val nobitexSupportError = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                val bitpinSupportError = multiResults.firstOrNull { it.exchange == "Bitpin" }
                                     ?.timeframeSignals?.firstOrNull { it.timeframe == supportTimeframe }?.error
                                 if (binanceSupport != null) {
                                     SupportResistanceSourceDrawer(binanceSupport, supportTimeframe, supportBinanceExpanded) {
@@ -403,14 +403,14 @@ fun AnalysisScreen(symbol: String) {
                                         supportBinanceExpanded = !supportBinanceExpanded
                                     }, binanceSupportError ?: "هنوز داده حمایت و مقاومت Binance برای $supportTimeframe دریافت نشده است.")
                                 }
-                                if (nobitexSupport != null) {
-                                    SupportResistanceSourceDrawer(nobitexSupport, supportTimeframe, supportNobitexExpanded) {
-                                        supportNobitexExpanded = !supportNobitexExpanded
+                                if (bitpinSupport != null) {
+                                    SupportResistanceSourceDrawer(bitpinSupport, supportTimeframe, supportBitpinExpanded) {
+                                        supportBitpinExpanded = !supportBitpinExpanded
                                     }
                                 } else {
-                                    SourceStatusDrawer("Nobitex", supportNobitexExpanded, {
-                                        supportNobitexExpanded = !supportNobitexExpanded
-                                    }, nobitexSupportError ?: "هنوز داده حمایت و مقاومت Nobitex برای $supportTimeframe دریافت نشده است.")
+                                    SourceStatusDrawer("Bitpin", supportBitpinExpanded, {
+                                        supportBitpinExpanded = !supportBitpinExpanded
+                                    }, bitpinSupportError ?: "هنوز داده حمایت و مقاومت Bitpin برای $supportTimeframe دریافت نشده است.")
                                 }
 
                                 Text(
@@ -464,7 +464,7 @@ fun AnalysisScreen(symbol: String) {
 
                             if (multiAnalysisExpanded) {
                                 val binanceResult = multiResults.firstOrNull { it.exchange == "Binance" }
-                                val nobitexResult = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                val bitpinResult = multiResults.firstOrNull { it.exchange == "Bitpin" }
 
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
@@ -507,24 +507,24 @@ fun AnalysisScreen(symbol: String) {
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         TextButton(
-                                            onClick = { nobitexAnalysisExpanded = !nobitexAnalysisExpanded },
+                                            onClick = { bitpinAnalysisExpanded = !bitpinAnalysisExpanded },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                Text("Nobitex", color = analysisPurple, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                                Text(if (nobitexAnalysisExpanded) "▲" else "▼", color = analysisPurple)
+                                                Text("Bitpin", color = analysisPurple, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                Text(if (bitpinAnalysisExpanded) "▲" else "▼", color = analysisPurple)
                                             }
                                         }
-                                        if (nobitexAnalysisExpanded) {
-                                            if (loading && nobitexResult == null) {
+                                        if (bitpinAnalysisExpanded) {
+                                            if (loading && bitpinResult == null) {
                                                 CircularProgressIndicator(color = analysisPurple)
-                                            } else if (nobitexResult == null) {
-                                                Text("داده تحلیلی Nobitex در دسترس نیست.", color = Color.LightGray)
+                                            } else if (bitpinResult == null) {
+                                                Text("داده تحلیلی Bitpin در دسترس نیست.", color = Color.LightGray)
                                             } else {
-                                                ExchangeMultiTimeframeSummary(nobitexResult)
+                                                ExchangeMultiTimeframeSummary(bitpinResult)
                                             }
                                         }
                                     }
@@ -549,7 +549,7 @@ fun AnalysisScreen(symbol: String) {
                             }
                             if (signalExpanded) {
                                 val binanceResult = multiResults.firstOrNull { it.exchange == "Binance" }
-                                val nobitexResult = multiResults.firstOrNull { it.exchange == "Nobitex" }
+                                val bitpinResult = multiResults.firstOrNull { it.exchange == "Bitpin" }
                                 if (binanceResult != null) {
                                     SignalSourceDrawer(binanceResult, signalBinanceExpanded) {
                                         signalBinanceExpanded = !signalBinanceExpanded
@@ -559,14 +559,14 @@ fun AnalysisScreen(symbol: String) {
                                         signalBinanceExpanded = !signalBinanceExpanded
                                     }, "در انتظار دریافت داده‌های اختصاصی Binance...")
                                 }
-                                if (nobitexResult != null) {
-                                    SignalSourceDrawer(nobitexResult, signalNobitexExpanded) {
-                                        signalNobitexExpanded = !signalNobitexExpanded
+                                if (bitpinResult != null) {
+                                    SignalSourceDrawer(bitpinResult, signalBitpinExpanded) {
+                                        signalBitpinExpanded = !signalBitpinExpanded
                                     }
                                 } else {
-                                    SourceStatusDrawer("Nobitex", signalNobitexExpanded, {
-                                        signalNobitexExpanded = !signalNobitexExpanded
-                                    }, "در انتظار دریافت داده‌های اختصاصی Nobitex...")
+                                    SourceStatusDrawer("Bitpin", signalBitpinExpanded, {
+                                        signalBitpinExpanded = !signalBitpinExpanded
+                                    }, "در انتظار دریافت داده‌های اختصاصی Bitpin...")
                                 }
                             }
                         }
