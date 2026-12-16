@@ -15,10 +15,11 @@ The workflow is manually triggered; it does not run on every push.
 
 ## Download windows and API pagination
 
-- 5-minute candles are divided into consecutive 10-day logical windows.
-- 15-minute and 30-minute candles are divided into consecutive 14-day logical windows.\n- 1h, 4h and 1d candles are divided into calendar-month windows.
-- Every logical window is still paginated: Binance uses at most 1,000 candles per API page and Nobitex at most 500 per page.
-- A repeated Nobitex page or exhausted safety limit is reported as a failed series; the tool does not silently mark it complete.
+- 5-minute candles are divided into consecutive 10-day logical windows; 15-minute and 30-minute candles use 14-day logical windows.
+- 1h, 4h and 1d candles are divided into calendar-month windows.
+- For Nobitex, each logical window is further split into API requests containing at most 450 expected candles. This stays below the documented 500-candle response cap and avoids depending on ambiguous page offsets.
+- Every Nobitex request uses an explicit UTC `from`/`to` range and `page=1`; any returned candle outside that exact slice fails the series.
+- A series with less than 95% candle coverage is marked failed, even if the API returned HTTP-success responses. The CSV and audit metrics are retained in the partial ZIP for diagnosis.
 - UTC timestamps are used throughout. The current unfinished candle is excluded.
 - Missing candles are never synthesized.
 
