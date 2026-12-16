@@ -28,13 +28,13 @@ class AnalysisRepository(
             }
         }
 
-        val nobitexTask = async {
-            fetchExchange("Nobitex", symbol, timeframe) {
-                candleRepository.getNobitexCandles(symbol, timeframe, 200, forceRefresh)
+        val bitpinTask = async {
+            fetchExchange("Bitpin", symbol, timeframe) {
+                candleRepository.getBitpinCandles(symbol, timeframe, 200, forceRefresh)
             }
         }
 
-        listOf(binanceTask.await(), nobitexTask.await())
+        listOf(binanceTask.await(), bitpinTask.await())
     }
 
     private suspend fun fetchExchange(
