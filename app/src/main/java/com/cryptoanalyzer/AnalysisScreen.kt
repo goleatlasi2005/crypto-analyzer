@@ -175,13 +175,6 @@ fun AnalysisScreen(symbol: String) {
                     }
                 }
 
-                item {
-                    HistoricalImportPanel()
-                }
-
-                item {
-                    HistoricalValidationPanel()
-                }
 
                 // بخش کشویی نمودار
                 item {
