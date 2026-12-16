@@ -67,8 +67,35 @@ def main():
     print(json.dumps(report, indent=2, ensure_ascii=False))
     with open("bitpin-host-comparison.json", "w", encoding="utf-8") as output:
         json.dump(report, output, indent=2, ensure_ascii=False)
-    print("\nInterpretation: compare HTTP status, response type, candle count, "
+
+    failures = []
+    for host, results in report.items():
+        for key, result in results.items():
+            if result["status"] != 200:
+                failures.append(f"{host} {key}: HTTP {result['status']} ({result['error']})")
+                continue
+            if result["type"] != "list":
+                failures.append(f"{host} {key}: expected list payload, got {result['type']}")
+                continue
+            if key.startswith("candles:"):
+                expected_resolution = key.rsplit(":", 1)[-1]
+                if result["count"] is None or result["count"] == 0:
+                    failures.append(f"{host} {key}: empty candle response")
+                if result["resolution_values"] != [expected_resolution]:
+                    failures.append(
+                        f"{host} {key}: unexpected resolutions {result['resolution_values']}"
+                    )
+            elif key == "tickers" and not result["count"]:
+                failures.append(f"{host} tickers: empty ticker response")
+
+    print("\\nInterpretation: compare HTTP status, response type, candle count, "
           "resolution values and latency for the same symbol/timeframe/range.")
+    if failures:
+        print("\\nHOST COMPARISON FAILED:")
+        for failure in failures:
+            print(f"- {failure}")
+        raise SystemExit(1)
+    print("\\nHOST COMPARISON PASSED: every endpoint returned a valid response.")
 
 
 if __name__ == "__main__":
