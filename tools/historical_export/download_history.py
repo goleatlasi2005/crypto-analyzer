@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import calendar
 import csv
-import hashlib
 import json
 import sys
 import time
@@ -30,6 +29,8 @@ FRAMES = {
 }
 BINANCE_LIMIT = 1000
 NOBITEX_LIMIT = 500
+NOBITEX_REQUEST_CANDLES = 450
+MIN_COVERAGE_PERCENT = 95.0
 USER_AGENT = "CryptoAnalyzerHistoricalExport/1.0"
 
 
@@ -106,44 +107,60 @@ def fetch_binance(symbol: str, frame: str, start: int, end: int):
 
 
 def fetch_nobitex(symbol: str, frame: str, start: int, end: int):
+    """Fetch bounded time slices so no request depends on ambiguous page offsets.
+
+    Nobitex documents a 500-candle response cap and a page parameter for older
+    candles. Keeping each from/to slice below that cap makes page=1 sufficient
+    and prevents a server that ignores/reshapes page offsets from silently
+    returning only the newest portion of a much larger requested window.
+    """
     interval, resolution, _ = FRAMES[frame]
     result = []
-    pages = 0
-    expected = max(1, (end - start) // interval)
-    max_pages = (expected + NOBITEX_LIMIT - 1) // NOBITEX_LIMIT + 3
-    previous_digest = None
-    for page in range(1, max_pages + 1):
+    requests_made = 0
+    slice_ms = interval * NOBITEX_REQUEST_CANDLES
+    cursor = start
+    while cursor < end:
+        slice_end = min(cursor + slice_ms, end)
         query = urllib.parse.urlencode({
             "symbol": symbol, "resolution": resolution,
-            "from": start // 1000, "to": end // 1000, "page": page,
+            "from": cursor // 1000, "to": (slice_end - 1) // 1000, "page": 1,
         })
         payload = http_json("https://apiv2.nobitex.ir/market/udf/history?" + query)
+        requests_made += 1
         status = payload.get("s")
         if status == "no_data":
-            break
+            cursor = slice_end
+            continue
         if status != "ok":
             raise RuntimeError("Nobitex response: " + str(payload.get("errmsg") or status))
         arrays = [payload.get(k, []) for k in ("t", "o", "h", "l", "c", "v")]
         if len({len(a) for a in arrays}) != 1:
             raise RuntimeError("Nobitex returned arrays with inconsistent lengths")
-        if not arrays[0]:
-            break
-        digest = hashlib.sha256(json.dumps(arrays[0], separators=(",", ":")).encode()).hexdigest()
-        if digest == previous_digest:
-            raise RuntimeError("Nobitex repeated a page; refusing to claim complete history")
-        previous_digest = digest
-        pages += 1
+        if len(arrays[0]) > NOBITEX_LIMIT:
+            raise RuntimeError("Nobitex exceeded its documented 500-candle response limit")
         for i, stamp in enumerate(arrays[0]):
             open_ms = int(stamp) * 1000
+            if not cursor <= open_ms < slice_end:
+                raise RuntimeError(
+                    "Nobitex returned a candle outside the requested time slice; "
+                    "refusing to count it as coverage"
+                )
             result.append((open_ms, open_ms + interval - 1, float(arrays[1][i]),
                            float(arrays[2][i]), float(arrays[3][i]), float(arrays[4][i]),
                            float(arrays[5][i])))
-        if len(arrays[0]) < NOBITEX_LIMIT:
-            break
-        if page == max_pages:
-            raise RuntimeError("Nobitex page safety limit reached; completeness is unconfirmed")
-        time.sleep(1.05)
-    return result, pages
+        cursor = slice_end
+        if cursor < end:
+            time.sleep(1.05)
+    return result, requests_made
+
+
+def require_minimum_coverage(metrics, minimum=MIN_COVERAGE_PERCENT):
+    coverage = metrics["coverage_percent"]
+    if coverage < minimum:
+        raise RuntimeError(
+            f"Historical coverage is only {coverage:.2f}% "
+            f"(minimum required: {minimum:.2f}%); series is incomplete"
+        )
 
 
 def audit_and_write(rows, interval, start, end, output: Path, now_ms: int):
@@ -214,9 +231,9 @@ def main():
         "months": args.months, "symbols": list(SYMBOLS), "timeframes": list(FRAMES),
         "notes": [
             "All timestamps are UTC milliseconds.",
-            "5m data is partitioned into 10-day logical windows; all API pages are fetched.",
-            "15m and 30m data are partitioned into 14-day logical windows; all API pages are fetched.",
-            "1h, 4h and 1d data are partitioned into calendar-month windows; API pagination remains enabled.",
+            "5m data is partitioned into 10-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
+            "15m and 30m data are partitioned into 14-day logical windows; Nobitex requests are subdivided to at most 450 expected candles per request.",
+            "1h, 4h and 1d data are partitioned into calendar-month windows; Nobitex requests remain below its 500-candle response cap.",
             "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
             "A series with an API error is marked failed; the report never treats it as complete."
         ],
@@ -231,6 +248,8 @@ def main():
                 print(f"[{done}/{total}] {exchange} {symbol} {frame}", flush=True)
                 all_rows = []
                 pages = 0
+                filename = None
+                metrics = {}
                 try:
                     for part_start, part_end in chunks(start_ms, end_ms, window_days):
                         if exchange == "binance":
@@ -242,12 +261,11 @@ def main():
                     filename = f"{exchange}_{symbol}_{frame}.csv"
                     metrics = audit_and_write(all_rows, interval, start_ms, end_ms,
                                                work / filename, now_ms)
+                    require_minimum_coverage(metrics)
                     status = "success"
                     errors = []
                 except Exception as exc:
                     errors = [str(exc)]
-                    filename = None
-                    metrics = {}
                     status = "failed"
                     print(f"  ERROR: {exc}", file=sys.stderr, flush=True)
                 report["series"].append({
