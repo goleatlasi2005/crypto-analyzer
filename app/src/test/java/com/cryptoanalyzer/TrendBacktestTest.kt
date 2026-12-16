@@ -39,6 +39,23 @@ class TrendBacktestTest {
     }
 
     @Test
+    fun sampledBacktestEvaluatesRegularPointsAndReportsSampledCoverage() {
+        val history = candles(420) { 100.0 + it * 0.25 }
+        val result = TrendBacktest.evaluate(
+            history,
+            TrendBacktestConfig(
+                warmupCandles = 200,
+                horizonCandles = 8,
+                evaluationStepCandles = 10
+            )
+        )
+
+        assertEquals(22, result.candidateSamples)
+        assertEquals(result.candidateSamples, result.evaluatedSamples)
+        assertEquals(1.0, result.coverage, 0.0)
+    }
+
+    @Test
     fun changingCandlesAfterAnEvaluationPointCannotChangeItsPrediction() {
         val original = candles(260) { 100.0 + it * 0.1 }
         val pointInTime = original.take(220)
