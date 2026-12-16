@@ -22,9 +22,7 @@ ETH (normalized to BTCUSDT and ETHUSDT); supported intervals are 5m, 15m, 30m, 1
   starts one interval after the last returned candle's open time. The official API
   documents chronological results and time-window pagination:
   https://developers.binance.com/en/docs/products/spot/rest-api
-- Bitpin candles API uses Unix seconds, a resolution string, and page; the
-  documented response limit is 10,000 candles per page:
-  https://github.com/Bitpin/docs-api/blob/master/source/includes/_market_data.md
+- Bitpin public candles API uses the market symbol, timeframe (`res`), and Unix-second `from`/`to` bounds. Requests are split into windows of at most 9,500 expected candles, below the 10,000-candle API cap. The SDK's API specification is maintained at https://github.com/bitpin-dev/bitpin-sdk/blob/main/spec/bitpin.yaml.
 - Requests are sequential and paced. HTTP 429 and server errors use bounded retries
   and backoff. Other HTTP errors fail the import rather than being silently skipped.
 - A repeated Bitpin page stops the import with an error so a pagination loop cannot
