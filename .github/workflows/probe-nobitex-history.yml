@@ -1,0 +1,31 @@
+name: Probe Nobitex historical OHLC API
+
+on:
+  pull_request:
+    paths:
+      - "tools/historical_export/probe_nobitex_api.py"
+      - ".github/workflows/probe-nobitex-history.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe public historical OHLC endpoint
+        run: python tools/historical_export/probe_nobitex_api.py | tee nobitex-history-probe.log
+      - name: Upload diagnostic results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobitex-history-probe
+          path: |
+            nobitex-history-probe.json
+            nobitex-history-probe.log
+          if-no-files-found: warn
