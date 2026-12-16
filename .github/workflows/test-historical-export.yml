@@ -1,0 +1,29 @@
+name: Test historical export utility
+
+on:
+  pull_request:
+    paths:
+      - "tools/historical_export/**"
+      - ".github/workflows/test-historical-export.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "tools/historical_export/**"
+      - ".github/workflows/test-historical-export.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and run offline tests
+        run: |
+          python -m py_compile tools/historical_export/download_history.py
+          python -m unittest discover -s tools/historical_export/tests -v

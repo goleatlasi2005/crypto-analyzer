@@ -1,0 +1,47 @@
+name: Download six-month crypto history
+
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: Number of calendar months to download
+        required: true
+        default: "6"
+        type: choice
+        options:
+          - "6"
+          - "3"
+          - "1"
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and audit candles
+        id: download
+        continue-on-error: true
+        run: |
+          python tools/historical_export/download_history.py --months "${{ inputs.months }}" --output crypto-history-six-months.zip
+      - name: Upload ZIP and audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crypto-history-${{ inputs.months }}-months
+          path: crypto-history-six-months.zip
+          if-no-files-found: error
+          retention-days: 30
+      - name: Mark incomplete download as failed
+        if: steps.download.outcome == 'failure'
+        run: |
+          echo "One or more exchange/timeframe series failed. Inspect audit_report.json in the artifact."
+          exit 1
