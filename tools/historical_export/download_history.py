@@ -21,9 +21,9 @@ from pathlib import Path
 
 SYMBOLS = ("BTCUSDT", "ETHUSDT")
 FRAMES = {
-    "5m": (300_000, "5", 14),
-    "15m": (900_000, "15", 0),
-    "30m": (1_800_000, "30", 0),
+    "5m": (300_000, "5", 10),
+    "15m": (900_000, "15", 14),
+    "30m": (1_800_000, "30", 14),
     "1h": (3_600_000, "60", 0),
     "4h": (14_400_000, "240", 0),
     "1d": (86_400_000, "D", 0),
@@ -214,8 +214,9 @@ def main():
         "months": args.months, "symbols": list(SYMBOLS), "timeframes": list(FRAMES),
         "notes": [
             "All timestamps are UTC milliseconds.",
-            "5m data is partitioned into 14-day logical windows; all API pages are fetched.",
-            "Other timeframes are partitioned into calendar-month windows; API pagination remains enabled.",
+            "5m data is partitioned into 10-day logical windows; all API pages are fetched.",
+            "15m and 30m data are partitioned into 14-day logical windows; all API pages are fetched.",
+            "1h, 4h and 1d data are partitioned into calendar-month windows; API pagination remains enabled.",
             "No candles are synthesized to fill gaps. Coverage is measured against the full UTC range.",
             "A series with an API error is marked failed; the report never treats it as complete."
         ],
