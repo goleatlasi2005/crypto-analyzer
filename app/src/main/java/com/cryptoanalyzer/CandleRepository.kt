@@ -140,6 +140,7 @@ class CandleRepository {
         fetchNobitexCandles(symbol, interval)
     }
 
+    // Nobitex UDF history is fetched in bounded windows below its 500-candle response cap.
     private suspend fun fetchNobitexCandles(
         symbol: String,
         interval: String
