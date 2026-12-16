@@ -9,6 +9,24 @@ import org.json.JSONObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private val candleHttpClient = okhttp3.OkHttpClient()
+private const val BITPIN_API_BASE_URL = "https://api.bitpin.ir"
+
+/** Bitpin's daily `time` field is offset by one day; prefer `ts` for every interval. */
+internal fun bitpinOpenTimeMillis(item: JSONObject, interval: String): Long {
+    val timestamp = item.opt("ts")
+    return when (timestamp) {
+        is Number -> (timestamp.toDouble() * 1000.0).toLong()
+        is String -> ((timestamp.toDoubleOrNull()
+            ?: error("زمان نامعتبر Bitpin")) * 1000.0).toLong()
+        else -> {
+            require(interval != "1d") {
+                "فیلد ts برای کندل روزانه Bitpin الزامی است؛ فیلد time قابل اتکا نیست."
+            }
+            item.optLong("time", 0L).takeIf { it > 0L }
+                ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
+        }
+    }
+}
 
 private fun bitpinMarketSymbol(symbol: String): String {
     val base = symbol.uppercase().replace("/", "").removeSuffix("USDT").removeSuffix("_IRT")
@@ -37,13 +55,7 @@ private fun parseBitpinCandles(body: String, symbol: String, interval: String): 
     }
     val candles = (0 until array.length()).map { index ->
         val item = array.getJSONObject(index)
-        val ts = item.opt("ts")
-        val openTime = when (ts) {
-            is Number -> (ts.toDouble() * 1000.0).toLong()
-            is String -> ((ts.toDoubleOrNull() ?: error("زمان نامعتبر Bitpin")) * 1000.0).toLong()
-            else -> item.optLong("time", 0L).takeIf { it > 0L }
-                ?: error("زمان کندل در پاسخ Bitpin وجود ندارد")
-        }
+        val openTime = bitpinOpenTimeMillis(item, interval)
         Candle(
             openTime = openTime,
             open = jsonNumber(item, "open"),
@@ -166,7 +178,7 @@ class CandleRepository {
             ?: error("تایم‌فریم پشتیبانی نمی‌شود")
         val end = System.currentTimeMillis() / 1000L
         val start = end - (intervalMillis / 1000L) * limit
-        val url = "https://api.bitpin.org/api/v1/mkt/candles/".toHttpUrl().newBuilder()
+        val url = "$BITPIN_API_BASE_URL/api/v1/mkt/candles/".toHttpUrl().newBuilder()
             .addQueryParameter("symbol", bitpinMarketSymbol(symbol))
             .addQueryParameter("res", bitpinResolution(interval))
             .addQueryParameter("from", start.toString())
@@ -175,11 +187,18 @@ class CandleRepository {
         val request = okhttp3.Request.Builder().url(url).header("Accept", "application/json").build()
         candleHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("خطای Bitpin: HTTP ${response.code}")
-            parseBitpinCandles(
+            val parsed = parseBitpinCandles(
                 response.body?.string() ?: error("پاسخ خالی از Bitpin"),
                 symbol,
                 interval
             )
+            val startMillis = start * 1000L
+            val endMillis = end * 1000L
+            val inRange = parsed.candles
+                .filter { it.openTime >= startMillis && it.openTime < endMillis }
+                .distinctBy { it.openTime }
+                .sortedBy { it.openTime }
+            parsed.copy(candles = inRange)
         }
     }
 
