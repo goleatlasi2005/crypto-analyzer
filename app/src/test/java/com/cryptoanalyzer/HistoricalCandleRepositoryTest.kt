@@ -73,7 +73,7 @@ class HistoricalCandleRepositoryTest {
     @Test
     fun datasetsAreSavedSeparatelyByExchangeAndTimeframe() {
         val request = HistoricalCandleRequest(
-            exchange = HistoricalExchange.NOBITEX,
+            exchange = HistoricalExchange.BITPIN,
             symbol = "ETH",
             timeframe = "1h",
             startTimeMillis = 0L,
@@ -97,7 +97,7 @@ class HistoricalCandleRepositoryTest {
         val file = HistoricalDatasetStore(temporaryFolder.root).save(dataset)
 
         assertTrue(file.exists())
-        assertEquals("nobitex_ETH_1h.csv", file.name)
+        assertEquals("bitpin_ETH_1h.csv", file.name)
         assertTrue(file.readText().contains("open_time_utc_ms,close_time_utc_ms"))
         assertTrue(file.readText().contains("0,3599999,10.0,11.0,9.0,10.5,20.0"))
     }
