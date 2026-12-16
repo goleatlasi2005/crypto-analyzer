@@ -15,7 +15,7 @@ class HistoricalHistoryImporterTest {
 
         assertEquals(24, requests.size)
         assertEquals(12, requests.count { it.exchange == HistoricalExchange.BINANCE })
-        assertEquals(12, requests.count { it.exchange == HistoricalExchange.NOBITEX })
+        assertEquals(12, requests.count { it.exchange == HistoricalExchange.BITPIN })
         assertEquals(setOf("BTC", "ETH"), requests.map { it.symbol }.toSet())
         assertEquals(setOf("5m", "15m", "30m", "1h", "4h", "1d"), requests.map { it.timeframe }.toSet())
         assertTrue(requests.all {
