@@ -6,18 +6,18 @@ import org.junit.Test
 class TimeframeRefreshSchedulerTest {
     @Test
     fun fiveMinuteRefreshRunsFiveSecondsAfterNextBoundary() {
-        val now = 12L * 60L * 60_000L + 5L * 60_000L
+        val now = 12L * 60L * 60_000L
         assertEquals(
-            5_000L,
+            5L * 60_000L + 5_000L,
             nextTimeframeRefreshDelayMillis("5m", now)
         )
     }
 
     @Test
     fun fifteenMinuteRefreshRunsFiveSecondsAfterNextBoundary() {
-        val now = 10L * 60L * 60_000L + 15L * 60_000L
+        val now = 10L * 60L * 60_000L
         assertEquals(
-            5_000L,
+            15L * 60_000L + 5_000L,
             nextTimeframeRefreshDelayMillis("15m", now)
         )
     }

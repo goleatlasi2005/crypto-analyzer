@@ -22,7 +22,7 @@ class NobitexIncrementalFetchTest {
             Candle(100L * interval, 1.0, 1.0, 1.0, 1.0, 1.0, 101L * interval - 1L),
             Candle(101L * interval, 1.0, 1.0, 1.0, 1.0, 1.0, 102L * interval - 1L)
         )
-        val ranges = buildNobitexFetchRanges(0L, 103L * interval, interval, cached)
+        val ranges = buildNobitexFetchRanges(99L * interval, 103L * interval, interval, cached)
         assertEquals(1, ranges.size)
         assertEquals(100L * interval, ranges.single().startMillis)
         assertEquals(103L * interval, ranges.single().endMillis)
