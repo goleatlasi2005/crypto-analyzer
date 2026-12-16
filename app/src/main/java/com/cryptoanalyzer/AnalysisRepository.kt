@@ -11,6 +11,7 @@ data class ExchangeAnalysis(
     val candles: List<Candle>,
     val signal: TradingSignal?,
     val lastCandleTime: Long? = null,
+    val dataQuality: CandleSeriesQuality? = null,
     val error: String? = null
 )
 
@@ -61,6 +62,7 @@ class AnalysisRepository(
             candles = series.candles,
             signal = signal,
             lastCandleTime = completedCandles.lastOrNull()?.closeTime,
+            dataQuality = series.quality,
             error = analysisError
         )
     } catch (error: Throwable) {
