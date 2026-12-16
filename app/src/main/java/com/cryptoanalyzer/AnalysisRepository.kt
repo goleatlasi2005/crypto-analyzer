@@ -28,8 +28,10 @@ class AnalysisRepository(
         forceRefresh: Boolean = false
     ): List<ExchangeAnalysis> = coroutineScope {
         val binanceTask = async {
-            fetchExchange("Binance", symbol, timeframe) {
-                candleRepository.getBinanceCandles(symbol, timeframe, 200, forceRefresh)
+            fetchExchange("Binance", symbol, timeframe) { previousSeries ->
+                candleRepository.getBinanceCandles(
+                    symbol, timeframe, 200, forceRefresh, previousSeries
+                )
             }
         }
 
@@ -46,9 +48,11 @@ class AnalysisRepository(
         exchange: String,
         forceRefresh: Boolean = false
     ): ExchangeAnalysis = when (exchange) {
-        "Binance" -> fetchExchange("Binance", symbol, timeframe) {
-            // Keep Binance's existing candle request and 200-candle behavior intact.
-            candleRepository.getBinanceCandles(symbol, timeframe, 200, forceRefresh)
+        "Binance" -> fetchExchange("Binance", symbol, timeframe) { previousSeries ->
+            // The first request remains 200 candles; later refreshes catch up incrementally.
+            candleRepository.getBinanceCandles(
+                symbol, timeframe, 200, forceRefresh, previousSeries
+            )
         }
         "Nobitex" -> fetchNobitex(symbol, timeframe, forceRefresh)
         else -> error("صرافی پشتیبانی نمی‌شود: $exchange")
@@ -131,12 +135,12 @@ class AnalysisRepository(
         exchange: String,
         symbol: String,
         timeframe: String,
-        fetch: suspend () -> CandleSeries
+        fetch: suspend (CandleSeries?) -> CandleSeries
     ): ExchangeAnalysis {
         // Binance owns a separate persisted series and signal snapshot.
         val previous = if (exchange == "Binance") binanceCache?.load(symbol, timeframe) else null
         return try {
-            val series = fetch()
+            val series = fetch(previous?.series)
             val now = System.currentTimeMillis()
             val completedCandles = binanceSignalEngine.closedCandles(series.candles, now)
             val previousCompleted = previous?.let {

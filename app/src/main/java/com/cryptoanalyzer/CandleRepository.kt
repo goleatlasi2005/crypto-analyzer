@@ -121,59 +121,129 @@ class CandleRepository {
         symbol: String,
         interval: String,
         limit: Int = 200,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        previousSeries: CandleSeries? = null
     ): CandleSeries = cached("binance:${symbol.uppercase()}:$interval:$limit", forceRefresh) {
-        fetchBinanceCandles(symbol, interval, limit)
+        fetchBinanceCandles(symbol, interval, limit, previousSeries)
     }
 
     private suspend fun fetchBinanceCandles(
         symbol: String,
         interval: String,
-        limit: Int = 200
+        limit: Int = 200,
+        previousSeries: CandleSeries? = null
     ): CandleSeries = withContext(Dispatchers.IO) {
+        val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS[interval]
+            ?: error("تایم‌فریم پشتیبانی نمی‌شود")
+        val previousCandles = previousSeries?.candles.orEmpty().sortedBy { it.openTime }
+        val downloaded = mutableListOf<Candle>()
 
-        val request = Request.Builder()
-            .url(
-                "https://api.binance.com/api/v3/klines" +
-                "?symbol=${symbol.uppercase()}USDT" +
-                "&interval=$interval&limit=$limit"
-            )
-            .build()
-
-        candleHttpClient.newCall(request).execute().use { response ->
-
-            if (!response.isSuccessful) {
-                val responseBody = response.body?.string().orEmpty()
-                val apiMessage = runCatching {
-                    org.json.JSONObject(responseBody).optString("msg").takeIf { it.isNotBlank() }
-                }.getOrNull()
-                error("خطای Binance: HTTP ${response.code}${apiMessage?.let { " - $it" } ?: ""}")
-            }
-
-            val json = JSONArray(
-                response.body?.string() ?: error("پاسخی دریافت نشد")
-            )
-
-            val candles = (0 until json.length()).map { index ->
-                val item = json.getJSONArray(index)
-
-                Candle(
-                    openTime = item.getLong(0),
-                    open = item.getString(1).toDouble(),
-                    high = item.getString(2).toDouble(),
-                    low = item.getString(3).toDouble(),
-                    close = item.getString(4).toDouble(),
-                    volume = item.getString(5).toDouble(),
-                    closeTime = item.getLong(6)
+        if (previousCandles.isEmpty()) {
+            // Preserve the existing first-load behavior and 200-candle window.
+            val request = Request.Builder()
+                .url(
+                    "https://api.binance.com/api/v3/klines" +
+                        "?symbol=${symbol.uppercase()}USDT&interval=$interval&limit=$limit"
                 )
+                .build()
+            candleHttpClient.newCall(request).awaitResponse().use { response ->
+                if (!response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    val apiMessage = runCatching {
+                        org.json.JSONObject(body).optString("msg").takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                    error("خطای Binance: HTTP ${response.code}${apiMessage?.let { " - $it" } ?: ""}")
+                }
+                val json = JSONArray(response.body?.string() ?: error("پاسخی دریافت نشد"))
+                for (index in 0 until json.length()) {
+                    val item = json.getJSONArray(index)
+                    downloaded += Candle(
+                        openTime = item.getLong(0),
+                        open = item.getString(1).toDouble(),
+                        high = item.getString(2).toDouble(),
+                        low = item.getString(3).toDouble(),
+                        close = item.getString(4).toDouble(),
+                        volume = item.getString(5).toDouble(),
+                        closeTime = item.getLong(6)
+                    )
+                }
             }
-
-            CandleSeries(
+            return@withContext CandleSeries(
                 symbol = symbol.uppercase(),
                 interval = interval,
-                candles = candles
+                candles = downloaded
             )
         }
+
+        // Incremental catch-up: overlap the last stored candle by one interval,
+        // then paginate forward until Binance has no more candles to return.
+        var cursor = (previousCandles.last().openTime - intervalMillis).coerceAtLeast(0L)
+        val now = System.currentTimeMillis()
+        while (cursor < now) {
+            val url = "https://api.binance.com/api/v3/klines".toHttpUrl().newBuilder()
+                .addQueryParameter("symbol", "${symbol.uppercase()}USDT")
+                .addQueryParameter("interval", interval)
+                .addQueryParameter("startTime", cursor.toString())
+                .addQueryParameter("limit", "1000")
+                .build()
+            val request = Request.Builder().url(url).build()
+            val page = candleHttpClient.newCall(request).awaitResponse().use { response ->
+                if (!response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    val apiMessage = runCatching {
+                        org.json.JSONObject(body).optString("msg").takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                    error("خطای Binance: HTTP ${response.code}${apiMessage?.let { " - $it" } ?: ""}")
+                }
+                val json = JSONArray(response.body?.string() ?: error("پاسخی دریافت نشد"))
+                (0 until json.length()).map { index ->
+                    val item = json.getJSONArray(index)
+                    Candle(
+                        openTime = item.getLong(0),
+                        open = item.getString(1).toDouble(),
+                        high = item.getString(2).toDouble(),
+                        low = item.getString(3).toDouble(),
+                        close = item.getString(4).toDouble(),
+                        volume = item.getString(5).toDouble(),
+                        closeTime = item.getLong(6)
+                    )
+                }
+            }
+            if (page.isEmpty()) break
+            downloaded += page
+            val nextCursor = page.last().openTime + intervalMillis
+            if (nextCursor <= cursor) error("توالی زمانی پاسخ Binance پیشرفت نکرد.")
+            cursor = nextCursor
+            if (page.size < 1000) break
+        }
+
+        val combined = (previousCandles + downloaded).sortedBy { it.openTime }
+        val merged = combined.groupBy { it.openTime }.values
+            .map { duplicates -> duplicates.last() }
+            .sortedBy { it.openTime }
+        var missing = 0
+        var irregular = 0
+        merged.zipWithNext().forEach { (left, right) ->
+            val delta = right.openTime - left.openTime
+            if (delta > intervalMillis) {
+                missing += ((delta / intervalMillis) - 1L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (delta % intervalMillis != 0L) irregular++
+            } else if (delta <= 0L || delta % intervalMillis != 0L) {
+                irregular++
+            }
+        }
+        CandleSeries(
+            symbol = symbol.uppercase(),
+            interval = interval,
+            candles = merged,
+            quality = CandleSeriesQuality(
+                rawCandlesReceived = previousCandles.size + downloaded.size,
+                duplicateCandlesRemoved = combined.size - merged.size,
+                missingIntervals = missing,
+                irregularGaps = irregular
+            )
+        )
     }
 
     suspend fun getNobitexCandles(
@@ -218,7 +288,7 @@ class CandleRepository {
                 .addQueryParameter("page", "1")
                 .build()
             val request = Request.Builder().url(url).header("Accept", "application/json").build()
-            candleHttpClient.newCall(request).execute().use { response ->
+            candleHttpClient.newCall(request).awaitResponse().use { response ->
                 if (!response.isSuccessful) error("خطای Nobitex: HTTP ${response.code}")
                 val json = org.json.JSONObject(
                     response.body?.string() ?: error("پاسخ خالی از Nobitex")

@@ -2,6 +2,13 @@
 package com.cryptoanalyzer
 
 import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -31,6 +38,19 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, AnalysisRefreshService::class.java).apply {
+                action = AnalysisRefreshService.ACTION_SET_SYMBOL
+                putExtra(AnalysisRefreshService.EXTRA_SYMBOL, "BTC")
+            }
+        )
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7001)
+        }
         setContent { CryptoAnalyzerApp() }
     }
 }
@@ -167,35 +187,65 @@ fun CryptoAnalyzerApp() {
 
     var manualRefresh by remember { mutableStateOf(0) }
 
-    LaunchedEffect(selectedCoin, manualRefresh) {
-        while (true) {
-            // Query both public ticker endpoints concurrently on a 20-second cadence.
-            val (binanceResult, nobitexResult) = coroutineScope {
-                val binanceRequest = async { runCatching { fetchBinance("${selectedCoin}USDT") } }
-                val nobitexRequest = async { runCatching { fetchNobitex()[selectedCoin] } }
-                binanceRequest.await() to nobitexRequest.await()
+    val context = LocalContext.current
+
+    LaunchedEffect(selectedCoin) {
+        context.startService(
+            Intent(context, AnalysisRefreshService::class.java).apply {
+                action = AnalysisRefreshService.ACTION_SET_SYMBOL
+                putExtra(AnalysisRefreshService.EXTRA_SYMBOL, selectedCoin)
             }
+        )
+    }
 
-            binanceResult.onSuccess {
-                binance = it
-                binanceError = null
-            }.onFailure {
-                binanceError = it.message ?: "خطا در دریافت Binance"
-            }
-
-            nobitexResult.onSuccess {
-                nobitex = it
-                nobitexError = null
-            }.onFailure {
-                nobitexError = it.message ?: "خطا در دریافت Nobitex"
-            }
-
-            updatedAt = SimpleDateFormat(
-                "HH:mm:ss", Locale.getDefault()
-            ).format(Date())
-
-            delay(20_000)
+    LaunchedEffect(manualRefresh) {
+        if (manualRefresh > 0) {
+            context.startService(
+                Intent(context, AnalysisRefreshService::class.java).apply {
+                    action = AnalysisRefreshService.ACTION_REFRESH_TICKERS
+                }
+            )
         }
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != AnalysisRefreshService.ACTION_TICKER_UPDATED) return
+                val exchange = intent.getStringExtra(AnalysisRefreshService.EXTRA_EXCHANGE)
+                val coin = intent.getStringExtra(AnalysisRefreshService.EXTRA_SYMBOL)
+                val error = intent.getStringExtra(AnalysisRefreshService.EXTRA_ERROR)
+                val ticker = if (error == null) {
+                    MarketTicker(
+                        price = intent.getDoubleExtra("price", 0.0),
+                        change = intent.getDoubleExtra("change", 0.0),
+                        high = intent.getDoubleExtra("high", 0.0),
+                        low = intent.getDoubleExtra("low", 0.0),
+                        volume = intent.getDoubleExtra("volume", 0.0)
+                    )
+                } else null
+                if (coin == selectedCoin) {
+                    when (exchange) {
+                        "Binance" -> {
+                            binance = ticker
+                            binanceError = error
+                        }
+                        "Nobitex" -> {
+                            nobitex = ticker
+                            nobitexError = error
+                        }
+                    }
+                    updatedAt = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(AnalysisRefreshService.ACTION_TICKER_UPDATED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { context.unregisterReceiver(receiver) }
     }
 
     MaterialTheme {

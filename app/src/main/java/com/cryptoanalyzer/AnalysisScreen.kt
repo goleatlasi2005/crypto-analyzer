@@ -7,6 +7,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
@@ -14,9 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -101,57 +102,33 @@ fun AnalysisScreen(symbol: String) {
     }
 
     LaunchedEffect(symbol) {
-        // Finish the initial history load first so each exchange's real candle
-        // timestamp alignment can drive its own automatic refresh clock.
-        loading = true
-        errorMessage = null
-        try {
-            multiResults = multiRepository.analyze(symbol, forceRefresh = false)
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
-        } finally {
-            loading = false
-        }
+        loadAnalysis(forceRefresh = false)
+    }
 
-        coroutineScope {
-            listOf("Binance", "Nobitex").forEach { exchange ->
-                MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { frame ->
-                    launch {
-                        while (isActive) {
-                            val lastCandleOpen = multiResults
-                                .firstOrNull { it.exchange == exchange }
-                                ?.timeframeSignals
-                                ?.firstOrNull { it.timeframe == frame }
-                                ?.candles
-                                ?.lastOrNull()
-                                ?.openTime
-                            delay(
-                                nextTimeframeRefreshDelayMillis(
-                                    frame,
-                                    System.currentTimeMillis(),
-                                    lastCandleOpen
-                                )
-                            )
-                            try {
-                                // Refresh only the exchange whose candle boundary just closed.
-                                val updated = multiRepository.analyzeExchangeTimeframe(
-                                    symbol = symbol,
-                                    timeframe = frame,
-                                    exchange = exchange,
-                                    forceRefresh = true
-                                )
-                                multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (error: Exception) {
-                                errorMessage = error.message ?: "خطا در به‌روزرسانی $exchange $frame"
-                            }
+    DisposableEffect(appContext, symbol) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                if (intent?.action == AnalysisRefreshService.ACTION_ANALYSIS_UPDATED &&
+                    intent.getStringExtra(AnalysisRefreshService.EXTRA_SYMBOL) == symbol
+                ) {
+                    scope.launch {
+                        try {
+                            multiResults = multiRepository.analyze(symbol, forceRefresh = false)
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                            errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
                         }
                     }
                 }
             }
         }
+        ContextCompat.registerReceiver(
+            appContext,
+            receiver,
+            IntentFilter(AnalysisRefreshService.ACTION_ANALYSIS_UPDATED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { appContext.unregisterReceiver(receiver) }
     }
 
     LaunchedEffect(multiResults, timeframe, supportTimeframe) {
