@@ -32,6 +32,7 @@ BITPIN_LIMIT = 10_000
 BITPIN_REQUEST_CANDLES = 9_500
 MIN_COVERAGE_PERCENT = 95.0
 USER_AGENT = "CryptoAnalyzerHistoricalExport/1.0"
+BITPIN_API_BASE_URL = "https://api.bitpin.ir"
 
 
 def shift_month(day: date, months: int) -> date:
@@ -120,7 +121,7 @@ def fetch_bitpin(symbol: str, frame: str, start: int, end: int):
             "symbol": market_symbol, "res": frame,
             "from": cursor // 1000, "to": (slice_end - 1) // 1000,
         })
-        payload = http_json("https://api.bitpin.org/api/v1/mkt/candles/?" + query)
+        payload = http_json(BITPIN_API_BASE_URL + "/api/v1/mkt/candles/?" + query)
         requests_made += 1
         if not isinstance(payload, list):
             raise RuntimeError("Bitpin candles response is not a JSON list")
@@ -129,6 +130,8 @@ def fetch_bitpin(symbol: str, frame: str, start: int, end: int):
         for item in payload:
             stamp = item.get("ts")
             if stamp is None:
+                if frame == "1d":
+                    raise RuntimeError("Bitpin daily candles must include ts; refusing ambiguous time fallback")
                 stamp = float(item["time"]) / 1000.0
             open_ms = int(float(stamp) * 1000)
             if not cursor <= open_ms < slice_end:
