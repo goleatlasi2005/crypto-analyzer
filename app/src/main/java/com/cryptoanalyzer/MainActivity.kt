@@ -64,37 +64,49 @@ private suspend fun fetchBinance(symbol: String): MarketTicker =
         }
     }
 
-private suspend fun fetchNobitex(): Map<String, MarketTicker> =
+private suspend fun fetchBitpin(): Map<String, MarketTicker> =
     withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("https://apiv2.nobitex.ir/market/stats?srcCurrency=btc,eth&dstCurrency=usdt")
+            .url("https://api.bitpin.org/api/v1/mkt/tickers/")
+            .header("Accept", "application/json")
             .build()
 
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("خطای Nobitex: ${response.code}")
-            val json = JSONObject(
-                response.body?.string() ?: error("پاسخی دریافت نشد")
-            )
-
-            if (json.optString("status") != "ok") {
-                error("پاسخ نامعتبر از Nobitex")
-            }
-
-            val stats = json.getJSONObject("stats")
+            if (!response.isSuccessful) error("خطای Bitpin: ${response.code}")
+            val body = response.body?.string() ?: error("پاسخ خالی از Bitpin")
+            val tickers = org.json.JSONArray(body)
             val result = mutableMapOf<String, MarketTicker>()
 
-            listOf("btc", "eth").forEach { coin ->
-                val item = stats.optJSONObject("$coin-usdt")
-                    ?: error("اطلاعات ${coin.uppercase()} در نوبیتکس موجود نیست")
-
-                result[coin.uppercase()] = MarketTicker(
-                    item.getString("latest").toDouble(),
-                    item.optString("dayChange", "0").toDouble(),
-                    item.optString("dayHigh", "0").toDouble(),
-                    item.optString("dayLow", "0").toDouble(),
-                    item.optString("volumeSrc", "0").toDouble()
-                )
+            for (index in 0 until tickers.length()) {
+                val item = tickers.getJSONObject(index)
+                val market = item.optString("symbol").uppercase()
+                val coin = when (market) {
+                    "BTC_USDT", "BTCUSDT" -> "BTC"
+                    "ETH_USDT", "ETHUSDT" -> "ETH"
+                    else -> continue
+                }
+                fun number(vararg keys: String): Double {
+                    for (key in keys) {
+                        val value = item.opt(key)
+                        val parsed = when (value) {
+                            is Number -> value.toDouble()
+                            is String -> value.toDoubleOrNull()
+                            else -> null
+                        }
+                        if (parsed != null) return parsed
+                    }
+                    return 0.0
+                }
+                val price = number("price", "last", "last_price")
+                val changePercent = number("percentage", "change_percent", "price_change_percent")
+                val high = number("high", "high_price")
+                val low = number("low", "low_price")
+                val volume = number("base_volume", "volume", "volume_base")
+                if (price > 0.0) {
+                    result[coin] = MarketTicker(price, changePercent, high, low, volume)
+                }
             }
+            if (result.isEmpty()) error("Bitpin هیچ تیکر معتبری برای BTC_USDT یا ETH_USDT برنگرداند.")
             result
         }
     }
@@ -155,12 +167,12 @@ fun CryptoAnalyzerApp() {
     var showAnalysis by remember { mutableStateOf(false) }
     var sourcesExpanded by remember(selectedCoin) { mutableStateOf(false) }
     var binanceExpanded by remember(selectedCoin) { mutableStateOf(false) }
-    var nobitexExpanded by remember(selectedCoin) { mutableStateOf(false) }
+    var bitpinExpanded by remember(selectedCoin) { mutableStateOf(false) }
 
     var binance by remember { mutableStateOf<MarketTicker?>(null) }
-    var nobitex by remember { mutableStateOf<MarketTicker?>(null) }
+    var bitpin by remember { mutableStateOf<MarketTicker?>(null) }
     var binanceError by remember { mutableStateOf<String?>(null) }
-    var nobitexError by remember { mutableStateOf<String?>(null) }
+    var bitpinError by remember { mutableStateOf<String?>(null) }
     var updatedAt by remember { mutableStateOf("") }
 
     var manualRefresh by remember { mutableStateOf(0) }
@@ -175,11 +187,11 @@ fun CryptoAnalyzerApp() {
             }
 
             try {
-                val all = fetchNobitex()
-                nobitex = all[selectedCoin]
-                nobitexError = null
+                val all = fetchBitpin()
+                bitpin = all[selectedCoin]
+                bitpinError = null
             } catch (e: Exception) {
-                nobitexError = e.message ?: "خطا در دریافت Nobitex"
+                bitpinError = e.message ?: "خطا در دریافت Bitpin"
             }
 
             updatedAt = SimpleDateFormat(
@@ -283,17 +295,17 @@ fun CryptoAnalyzerApp() {
                                         expanded = binanceExpanded, onToggle = { binanceExpanded = !binanceExpanded }
                                     )
                                     ExchangeCard(
-                                        exchange = "Nobitex", coin = selectedCoin, data = nobitex,
-                                        error = nobitexError, updatedAt = updatedAt,
-                                        expanded = nobitexExpanded, onToggle = { nobitexExpanded = !nobitexExpanded }
+                                        exchange = "Bitpin", coin = selectedCoin, data = bitpin,
+                                        error = bitpinError, updatedAt = updatedAt,
+                                        expanded = bitpinExpanded, onToggle = { bitpinExpanded = !bitpinExpanded }
                                     )
                                     val binancePrice = binance?.price
-                                    val nobitexPrice = nobitex?.price
+                                    val bitpinPrice = bitpin?.price
                                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))) {
                                         Column(Modifier.padding(16.dp)) {
                                             Text("مقایسه قیمت دو صرافی", color = Color(0xFFD8B4FE), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                            if (binancePrice != null && nobitexPrice != null) {
-                                                Text("اختلاف قیمت: $${formatNumber(kotlin.math.abs(binancePrice - nobitexPrice))}", color = Color.White)
+                                            if (binancePrice != null && bitpinPrice != null) {
+                                                Text("اختلاف قیمت: $${formatNumber(kotlin.math.abs(binancePrice - bitpinPrice))}", color = Color.White)
                                             } else {
                                                 Text("پس از دریافت قیمت هر دو صرافی نمایش داده می‌شود.", color = Color.LightGray)
                                             }
