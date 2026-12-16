@@ -9,7 +9,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-internal data class NobitexAnalysisSnapshot(
+data class NobitexAnalysisSnapshot(
     val series: CandleSeries,
     val signal: TradingSignal?,
     val lastAnalyzedCloseTime: Long?
@@ -19,7 +19,7 @@ internal data class NobitexAnalysisSnapshot(
  * Durable per-symbol/timeframe cache. The full candle history and the last
  * completed analysis survive screen recreation and process restarts.
  */
-internal class NobitexAnalysisCache(context: Context) {
+class NobitexAnalysisCache(context: Context) {
     private val directory = File(context.applicationContext.filesDir, "nobitex_analysis_cache")
 
     @Synchronized
