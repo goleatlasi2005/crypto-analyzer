@@ -4,6 +4,25 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 
+/**
+ * Restricts indicator calculations to the latest uninterrupted run of closed
+ * candles. Older gaps remain visible in the dataset quality report, but cannot
+ * distort rolling indicators as if the missing intervals never happened.
+ */
+internal fun latestContiguousCandles(candles: List<Candle>, timeframe: String): List<Candle> {
+    val intervalMillis = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(timeframe)
+    val sorted = SignalEngine.closedCandles(candles, Long.MAX_VALUE)
+    if (sorted.isEmpty()) return emptyList()
+    var startIndex = sorted.lastIndex
+    while (
+        startIndex > 0 &&
+        sorted[startIndex].openTime - sorted[startIndex - 1].openTime == intervalMillis
+    ) {
+        startIndex--
+    }
+    return sorted.subList(startIndex, sorted.size)
+}
+
 data class ExchangeAnalysis(
     val exchange: String,
     val symbol: String,
@@ -75,15 +94,22 @@ class AnalysisRepository(
             )
             val now = System.currentTimeMillis()
             val completed = nobitexSignalEngine.closedCandles(series.candles, now)
+            val analysisCandles = latestContiguousCandles(completed, timeframe)
             val previousCompleted = previous?.let {
-                nobitexSignalEngine.closedCandles(it.series.candles, now)
+                latestContiguousCandles(
+                    nobitexSignalEngine.closedCandles(it.series.candles, now), timeframe
+                )
             }
-            val unchanged = previous != null && previousCompleted == completed
-            val signal = if (unchanged) previous?.signal else nobitexSignalEngine.analyze(series.candles, now)
+            val unchanged = previous != null && previousCompleted == analysisCandles
+            val signal = if (unchanged) previous?.signal
+                else if (analysisCandles.size < 60) null
+                else nobitexSignalEngine.analyze(analysisCandles, now)
             val lastCloseTime = completed.lastOrNull()?.closeTime
             val analysisError = when {
-                completed.size < 60 ->
-                    "داده دریافت شد، اما فقط ${completed.size} کندل بسته‌شده معتبر وجود دارد؛ حداقل ۶۰ کندل لازم است."
+                analysisCandles.size < 60 ->
+                    "آخرین بخش پیوسته فقط ${analysisCandles.size} کندل بسته‌شده دارد؛ برای تحلیل معتبر حداقل ۶۰ کندل پیوسته لازم است."
+                series.quality.missingIntervals > 0 || series.quality.irregularGaps > 0 ->
+                    "در تاریخچه گپ وجود دارد؛ سیگنال فقط با آخرین بخش پیوسته داده محاسبه شده است."
                 signal == null ->
                     "۶۰ کندل یا بیشتر دریافت شد، اما محاسبه یکی از اندیکاتورها نتیجه معتبر نداد."
                 else -> null
@@ -161,15 +187,21 @@ class AnalysisRepository(
             }
             val now = System.currentTimeMillis()
             val completedCandles = binanceSignalEngine.closedCandles(series.candles, now)
+            val analysisCandles = latestContiguousCandles(completedCandles, timeframe)
             val previousCompleted = previous?.let {
-                binanceSignalEngine.closedCandles(it.series.candles, now)
+                latestContiguousCandles(
+                    binanceSignalEngine.closedCandles(it.series.candles, now), timeframe
+                )
             }
-            val unchanged = previous != null && previousCompleted == completedCandles
+            val unchanged = previous != null && previousCompleted == analysisCandles
             val signal = if (unchanged) previous?.signal
-                else binanceSignalEngine.analyze(series.candles, now)
+                else if (analysisCandles.size < 60) null
+                else binanceSignalEngine.analyze(analysisCandles, now)
             val analysisError = when {
-                completedCandles.size < 60 ->
-                    "داده دریافت شد، اما فقط ${completedCandles.size} کندل بسته‌شده معتبر وجود دارد؛ حداقل ۶۰ کندل لازم است."
+                analysisCandles.size < 60 ->
+                    "آخرین بخش پیوسته فقط ${analysisCandles.size} کندل بسته‌شده دارد؛ برای تحلیل معتبر حداقل ۶۰ کندل پیوسته لازم است."
+                series.quality.missingIntervals > 0 || series.quality.irregularGaps > 0 ->
+                    "در تاریخچه گپ وجود دارد؛ سیگنال فقط با آخرین بخش پیوسته داده محاسبه شده است."
                 signal == null ->
                     "۶۰ کندل یا بیشتر دریافت شد، اما محاسبه یکی از اندیکاتورها نتیجه معتبر نداد."
                 else -> null
