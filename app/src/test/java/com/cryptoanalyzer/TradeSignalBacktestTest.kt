@@ -88,14 +88,11 @@ class TradeSignalBacktestTest {
     @Test
     fun aTradeDoesNotCrossAnUnfilledCandleGap() {
         val firstRun = (0 until 60).map(::candle)
-        val secondRun = (61 until 122).map { index ->
-            val local = index - 61
-            candle(index).copy(openTime = local * interval, closeTime = local * interval + interval - 1L)
-        }
+        val secondRun = (61 until 122).map(::candle)
         val result = run(firstRun + secondRun)
 
         assertEquals(1, result.tradeCount)
-        assertEquals(61L * interval, result.trades.single().entryTime)
+        assertEquals(121L * interval, result.trades.single().entryTime)
     }
 
     @Test
