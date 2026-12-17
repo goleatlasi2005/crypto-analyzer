@@ -46,7 +46,7 @@ class TradeSignalBacktestTest {
 
     @Test
     fun entersAtNextCandleOpenAndClosesHalfAtEachTarget() {
-        val candles = (0 until 60).map(::candle) +
+        val candles = (0 until 60).map { candle(it) } +
             candle(60, high = 103.0, low = 99.5) +
             candle(61)
 
