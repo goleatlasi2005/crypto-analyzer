@@ -20,7 +20,8 @@ class AnalysisRepository(
     private val nobitexCache: NobitexAnalysisCache? = null,
     private val binanceCache: NobitexAnalysisCache? = null,
     private val binanceSignalEngine: BinanceSignalEngine = BinanceSignalEngine(),
-    private val nobitexSignalEngine: NobitexSignalEngine = NobitexSignalEngine()
+    private val nobitexSignalEngine: NobitexSignalEngine = NobitexSignalEngine(),
+    private val historicalCandleRepository: HistoricalCandleRepository = HistoricalCandleRepository()
 ) {
     suspend fun analyze(
         symbol: String,
@@ -49,7 +50,8 @@ class AnalysisRepository(
         forceRefresh: Boolean = false
     ): ExchangeAnalysis = when (exchange) {
         "Binance" -> fetchExchange("Binance", symbol, timeframe) { previousSeries ->
-            // The first request remains 200 candles; later refreshes catch up incrementally.
+            // The cached production path is bootstrapped in fetchExchange; without a
+            // persistent cache, retain the repository's lightweight 200-candle fallback.
             candleRepository.getBinanceCandles(
                 symbol, timeframe, 200, forceRefresh, previousSeries
             )
@@ -140,7 +142,23 @@ class AnalysisRepository(
         // Binance owns a separate persisted series and signal snapshot.
         val previous = if (exchange == "Binance") binanceCache?.load(symbol, timeframe) else null
         return try {
-            val series = fetch(previous?.series)
+            // Bootstrap not only an empty cache but also an older cache created by
+            // the former 200-candle first-load behavior. A cache that already covers the
+            // six-month window continues through the normal incremental update path.
+            val bootstrapRequest = if (binanceCache != null) {
+                buildBinanceInitialHistoryRequest(
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    nowMillis = System.currentTimeMillis()
+                )
+            } else null
+            val needsBootstrap = bootstrapRequest != null &&
+                shouldBootstrapBinanceHistory(previous?.series, bootstrapRequest)
+            val series = if (needsBootstrap) {
+                historicalCandleRepository.fetch(bootstrapRequest!!).toBinanceCandleSeries()
+            } else {
+                fetch(previous?.series)
+            }
             val now = System.currentTimeMillis()
             val completedCandles = binanceSignalEngine.closedCandles(series.candles, now)
             val previousCompleted = previous?.let {
