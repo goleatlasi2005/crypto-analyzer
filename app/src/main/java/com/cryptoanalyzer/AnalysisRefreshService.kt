@@ -137,7 +137,7 @@ class AnalysisRefreshService : Service() {
                                     stateMutex.withLock {
                                         latestResults = repository.mergeTimeframeResults(latestResults, updated)
                                     }
-                                    sendAnalysisUpdated(symbol)
+                                    sendAnalysisUpdated(symbol, exchange, timeframe)
                                 } catch (error: CancellationException) {
                                     throw error
                                 } catch (_: Exception) {
@@ -240,9 +240,15 @@ class AnalysisRefreshService : Service() {
         })
     }
 
-    private fun sendAnalysisUpdated(symbol: String) {
+    private fun sendAnalysisUpdated(
+        symbol: String,
+        exchange: String? = null,
+        timeframe: String? = null
+    ) {
         sendBroadcast(Intent(ACTION_ANALYSIS_UPDATED).setPackage(packageName).apply {
             putExtra(EXTRA_SYMBOL, symbol)
+            exchange?.let { putExtra(EXTRA_EXCHANGE, it) }
+            timeframe?.let { putExtra(EXTRA_TIMEFRAME, it) }
         })
     }
 
@@ -309,6 +315,7 @@ class AnalysisRefreshService : Service() {
         const val ACTION_ANALYSIS_UPDATED = "com.cryptoanalyzer.action.ANALYSIS_UPDATED"
         const val EXTRA_SYMBOL = "symbol"
         const val EXTRA_EXCHANGE = "exchange"
+        const val EXTRA_TIMEFRAME = "timeframe"
         const val EXTRA_ERROR = "error"
         private const val CHANNEL_ID = "analysis_refresh"
         private const val NOTIFICATION_ID = 4107
