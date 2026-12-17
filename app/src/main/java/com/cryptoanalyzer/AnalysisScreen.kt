@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -70,7 +72,10 @@ fun AnalysisScreen(symbol: String) {
             loading = true
             errorMessage = null
             try {
-                multiResults = multiRepository.analyze(symbol, forceRefresh)
+                val result = withContext(Dispatchers.Default) {
+                    multiRepository.analyze(symbol, forceRefresh)
+                }
+                multiResults = result
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
@@ -85,12 +90,16 @@ fun AnalysisScreen(symbol: String) {
             loading = true
             supportLoading = targetTimeframe == supportTimeframe
             try {
-                val updated = multiRepository.analyzeTimeframe(
-                    symbol = symbol,
-                    timeframe = targetTimeframe,
-                    forceRefresh = true
-                )
-                multiResults = multiRepository.mergeTimeframeResults(multiResults, updated)
+                val current = multiResults
+                val updated = withContext(Dispatchers.Default) {
+                    val incoming = multiRepository.analyzeTimeframe(
+                        symbol = symbol,
+                        timeframe = targetTimeframe,
+                        forceRefresh = true
+                    )
+                    multiRepository.mergeTimeframeResults(current, incoming)
+                }
+                multiResults = updated
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 errorMessage = error.message ?: "خطا در به‌روزرسانی $targetTimeframe"
@@ -113,7 +122,10 @@ fun AnalysisScreen(symbol: String) {
                 ) {
                     scope.launch {
                         try {
-                            multiResults = multiRepository.analyze(symbol, forceRefresh = false)
+                            val result = withContext(Dispatchers.Default) {
+                                multiRepository.analyze(symbol, forceRefresh = false)
+                            }
+                            multiResults = result
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
                             errorMessage = error.message ?: "خطا در دریافت اطلاعات بازار"
@@ -132,23 +144,28 @@ fun AnalysisScreen(symbol: String) {
     }
 
     LaunchedEffect(multiResults, timeframe, supportTimeframe) {
-        chartResults = multiResults.mapNotNull { result ->
-            result.timeframeSignals
-                .firstOrNull { it.timeframe == timeframe }
-                ?.candles
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { result.exchange to it }
+        val current = multiResults
+        val derived = withContext(Dispatchers.Default) {
+            val charts = current.mapNotNull { result ->
+                result.timeframeSignals
+                    .firstOrNull { it.timeframe == timeframe }
+                    ?.candles
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { result.exchange to it }
+            }
+            val supports = current.mapNotNull { result ->
+                result.timeframeSignals
+                    .firstOrNull { it.timeframe == supportTimeframe }
+                    ?.candles
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { candles ->
+                        result.exchange to SupportResistanceEngine.analyze(candles)
+                    }
+            }
+            charts to supports
         }
-
-        supportResults = multiResults.mapNotNull { result ->
-            result.timeframeSignals
-                .firstOrNull { it.timeframe == supportTimeframe }
-                ?.candles
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { candles ->
-                    result.exchange to SupportResistanceEngine.analyze(candles)
-                }
-        }
+        chartResults = derived.first
+        supportResults = derived.second
     }
 
     MaterialTheme {
