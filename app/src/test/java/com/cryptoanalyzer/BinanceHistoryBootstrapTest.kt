@@ -77,4 +77,50 @@ class BinanceHistoryBootstrapTest {
             dataset.toBinanceCandleSeries()
         }
     }
+    @Test
+    fun shortLegacyCacheRequiresSixMonthBootstrap() {
+        val request = buildBinanceInitialHistoryRequest("BTC", "5m", 1_797_000_000_000L)
+        val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue("5m")
+        val legacy = CandleSeries(
+            symbol = "BTC",
+            interval = "5m",
+            candles = listOf(
+                Candle(
+                    openTime = request.endTimeExclusiveMillis - 200L * interval,
+                    open = 100.0,
+                    high = 101.0,
+                    low = 99.0,
+                    close = 100.0,
+                    volume = 1.0,
+                    closeTime = request.endTimeExclusiveMillis - 199L * interval - 1L
+                )
+            )
+        )
+
+        assertEquals(true, shouldBootstrapBinanceHistory(legacy, request))
+    }
+
+    @Test
+    fun completeSixMonthCacheUsesIncrementalPath() {
+        val request = buildBinanceInitialHistoryRequest("ETH", "1h", 1_797_000_000_000L)
+        val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue("1h")
+        val complete = CandleSeries(
+            symbol = "ETH",
+            interval = "1h",
+            candles = listOf(
+                Candle(
+                    openTime = request.startTimeMillis,
+                    open = 100.0,
+                    high = 101.0,
+                    low = 99.0,
+                    close = 100.0,
+                    volume = 1.0,
+                    closeTime = request.startTimeMillis + interval - 1L
+                )
+            )
+        )
+
+        assertEquals(false, shouldBootstrapBinanceHistory(complete, request))
+    }
+
 }

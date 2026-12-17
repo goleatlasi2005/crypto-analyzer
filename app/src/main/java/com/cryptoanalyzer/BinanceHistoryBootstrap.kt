@@ -37,3 +37,20 @@ internal fun HistoricalCandleDataset.toBinanceCandleSeries(): CandleSeries {
         )
     )
 }
+
+/**
+ * Existing caches created by the 200-candle bootstrap are not considered
+ * complete six-month histories. Known gaps also trigger a one-time rebuild.
+ */
+internal fun shouldBootstrapBinanceHistory(
+    existing: CandleSeries?,
+    request: HistoricalCandleRequest
+): Boolean {
+    if (existing == null) return true
+    val oldestOpenTime = existing.candles.minOfOrNull { it.openTime } ?: return true
+    val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(request.timeframe)
+    val coversRequestedWindow = oldestOpenTime <= request.startTimeMillis + interval
+    val hasKnownGaps = existing.quality.missingIntervals > 0 ||
+        existing.quality.irregularGaps > 0
+    return !coversRequestedWindow || hasKnownGaps
+}

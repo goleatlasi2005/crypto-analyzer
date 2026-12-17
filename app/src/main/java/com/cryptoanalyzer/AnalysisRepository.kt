@@ -141,15 +141,20 @@ class AnalysisRepository(
         // Binance owns a separate persisted series and signal snapshot.
         val previous = if (exchange == "Binance") binanceCache?.load(symbol, timeframe) else null
         return try {
-            // On the first cached Binance analysis, bootstrap the full six-calendar-month
-            // history from Binance itself. Later refreshes use the existing incremental path.
-            val series = if (previous == null && binanceCache != null) {
-                val request = buildBinanceInitialHistoryRequest(
+            // Bootstrap not only an empty cache but also an older cache created by
+            // the former 200-candle first-load behavior. A cache that already covers the
+            // six-month window continues through the normal incremental update path.
+            val bootstrapRequest = if (binanceCache != null) {
+                buildBinanceInitialHistoryRequest(
                     symbol = symbol,
                     timeframe = timeframe,
                     nowMillis = System.currentTimeMillis()
                 )
-                historicalCandleRepository.fetch(request).toBinanceCandleSeries()
+            } else null
+            val needsBootstrap = bootstrapRequest != null &&
+                shouldBootstrapBinanceHistory(previous?.series, bootstrapRequest)
+            val series = if (needsBootstrap) {
+                historicalCandleRepository.fetch(bootstrapRequest!!).toBinanceCandleSeries()
             } else {
                 fetch(previous?.series)
             }
