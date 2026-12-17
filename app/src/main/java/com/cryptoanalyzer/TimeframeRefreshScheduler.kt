@@ -1,6 +1,7 @@
 package com.cryptoanalyzer
 
 internal const val CANDLE_REFRESH_GRACE_PERIOD_MS = 5_000L
+internal const val CANDLE_REFRESH_RETRY_DELAY_MS = 30_000L
 
 internal fun timeframeDurationMillis(timeframe: String): Long = when (timeframe) {
     "5m" -> 5 * 60_000L
