@@ -76,8 +76,9 @@ class TradeSignalBacktestTest {
     @Test
     fun stopGapUsesWorseOpeningPriceRatherThanStopLevel() {
         val candles = (0 until 60).map(::candle) +
-            candle(60, high = 100.5, low = 97.0, open = 98.0) +
-            candle(61)
+            candle(60) +
+            candle(61, high = 100.5, low = 97.0, open = 98.0) +
+            candle(62)
 
         val result = run(candles)
 
