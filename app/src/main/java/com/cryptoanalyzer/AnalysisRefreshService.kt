@@ -113,6 +113,7 @@ class AnalysisRefreshService : Service() {
                 listOf("Binance", "Nobitex").forEach { exchange ->
                     MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { timeframe ->
                         launch {
+                            var retryAfterUnchangedOrFailedRefresh = false
                             while (true) {
                                 val lastOpen = stateMutex.withLock {
                                     latestResults.firstOrNull { it.exchange == exchange }
@@ -120,13 +121,16 @@ class AnalysisRefreshService : Service() {
                                         ?.firstOrNull { it.timeframe == timeframe }
                                         ?.candles?.lastOrNull()?.openTime
                                 }
-                                delay(
+                                val waitMillis = if (retryAfterUnchangedOrFailedRefresh) {
+                                    CANDLE_REFRESH_RETRY_DELAY_MS
+                                } else {
                                     nextTimeframeRefreshDelayMillis(
                                         timeframe,
                                         System.currentTimeMillis(),
                                         lastOpen
                                     )
-                                )
+                                }
+                                delay(waitMillis)
                                 try {
                                     val updated = repository.analyzeExchangeTimeframe(
                                         symbol = symbol,
@@ -134,14 +138,23 @@ class AnalysisRefreshService : Service() {
                                         exchange = exchange,
                                         forceRefresh = true
                                     )
+                                    val refreshedLastOpen = updated.firstOrNull()
+                                        ?.timeframeSignals
+                                        ?.firstOrNull { it.timeframe == timeframe }
+                                        ?.candles?.lastOrNull()?.openTime
                                     stateMutex.withLock {
                                         latestResults = repository.mergeTimeframeResults(latestResults, updated)
                                     }
-                                    sendAnalysisUpdated(symbol)
+                                    sendAnalysisUpdated(symbol, exchange, timeframe)
+                                    // If the exchange has not published the new candle yet,
+                                    // retry at a bounded interval rather than spinning at 1 ms.
+                                    retryAfterUnchangedOrFailedRefresh =
+                                        lastOpen != null && (refreshedLastOpen == null || refreshedLastOpen <= lastOpen)
                                 } catch (error: CancellationException) {
                                     throw error
                                 } catch (_: Exception) {
-                                    // One source/timeframe failure must not stop other schedulers.
+                                    // Retry this timeframe later; other schedulers remain independent.
+                                    retryAfterUnchangedOrFailedRefresh = true
                                 }
                             }
                         }
@@ -240,9 +253,15 @@ class AnalysisRefreshService : Service() {
         })
     }
 
-    private fun sendAnalysisUpdated(symbol: String) {
+    private fun sendAnalysisUpdated(
+        symbol: String,
+        exchange: String? = null,
+        timeframe: String? = null
+    ) {
         sendBroadcast(Intent(ACTION_ANALYSIS_UPDATED).setPackage(packageName).apply {
             putExtra(EXTRA_SYMBOL, symbol)
+            exchange?.let { putExtra(EXTRA_EXCHANGE, it) }
+            timeframe?.let { putExtra(EXTRA_TIMEFRAME, it) }
         })
     }
 
@@ -309,6 +328,7 @@ class AnalysisRefreshService : Service() {
         const val ACTION_ANALYSIS_UPDATED = "com.cryptoanalyzer.action.ANALYSIS_UPDATED"
         const val EXTRA_SYMBOL = "symbol"
         const val EXTRA_EXCHANGE = "exchange"
+        const val EXTRA_TIMEFRAME = "timeframe"
         const val EXTRA_ERROR = "error"
         private const val CHANNEL_ID = "analysis_refresh"
         private const val NOTIFICATION_ID = 4107

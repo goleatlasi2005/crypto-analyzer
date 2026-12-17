@@ -122,8 +122,22 @@ fun AnalysisScreen(symbol: String) {
                 ) {
                     scope.launch {
                         try {
+                            val exchange = intent.getStringExtra(AnalysisRefreshService.EXTRA_EXCHANGE)
+                            val updatedTimeframe = intent.getStringExtra(AnalysisRefreshService.EXTRA_TIMEFRAME)
+                            val current = multiResults
                             val result = withContext(Dispatchers.Default) {
-                                multiRepository.analyze(symbol, forceRefresh = false)
+                                if (!exchange.isNullOrBlank() && !updatedTimeframe.isNullOrBlank()) {
+                                    val incoming = multiRepository.analyzeExchangeTimeframe(
+                                        symbol = symbol,
+                                        timeframe = updatedTimeframe,
+                                        exchange = exchange,
+                                        forceRefresh = false
+                                    )
+                                    multiRepository.mergeTimeframeResults(current, incoming)
+                                } else {
+                                    // Initial service catch-up has no single-frame scope.
+                                    multiRepository.analyze(symbol, forceRefresh = false)
+                                }
                             }
                             multiResults = result
                         } catch (error: Exception) {

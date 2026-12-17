@@ -5,6 +5,28 @@ import org.junit.Test
 
 class TimeframeRefreshSchedulerTest {
     @Test
+    fun overdueRefreshRunsImmediatelyInsteadOfSkippingTheMissedCandle() {
+        val interval = 5L * 60L * 1_000L
+        val lastCandleOpen = 12L * 60L * 60_000L
+        val now = lastCandleOpen + interval + 8_000L
+        assertEquals(
+            1L,
+            nextTimeframeRefreshDelayMillis("5m", now, lastCandleOpen)
+        )
+    }
+
+    @Test
+    fun refreshStillWaitsUntilFiveSecondsAfterKnownCandleBoundary() {
+        val interval = 5L * 60L * 1_000L
+        val lastCandleOpen = 12L * 60L * 60_000L
+        val now = lastCandleOpen + interval - 2_000L
+        assertEquals(
+            7_000L,
+            nextTimeframeRefreshDelayMillis("5m", now, lastCandleOpen)
+        )
+    }
+
+    @Test
     fun fiveMinuteRefreshRunsFiveSecondsAfterNextBoundary() {
         val now = 12L * 60L * 60_000L
         assertEquals(
@@ -34,13 +56,13 @@ class TimeframeRefreshSchedulerTest {
     }
 
     @Test
-    fun dailyExchangeOffsetIsPreservedForRefreshScheduling() {
+    fun overdueDailyRefreshRunsImmediatelyAtExchangeOffsetBoundary() {
         val day = 24L * 60L * 60_000L
         val offset = 20L * 60L * 60_000L + 30L * 60_000L
         val now = day + offset + 10_000L
         val lastCandleOpen = offset
         assertEquals(
-            day - 10_000L + 5_000L,
+            1L,
             nextTimeframeRefreshDelayMillis("1d", now, lastCandleOpen)
         )
     }
