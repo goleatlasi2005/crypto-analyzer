@@ -1,7 +1,9 @@
 package com.cryptoanalyzer
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BinanceHistoryBootstrapTest {
@@ -97,7 +99,7 @@ class BinanceHistoryBootstrapTest {
             )
         )
 
-        assertEquals(true, shouldBootstrapBinanceHistory(legacy, request))
+        assertTrue(shouldBootstrapBinanceHistory(legacy, request))
     }
 
     @Test
@@ -120,7 +122,7 @@ class BinanceHistoryBootstrapTest {
             )
         )
 
-        assertEquals(false, shouldBootstrapBinanceHistory(complete, request))
+        assertFalse(shouldBootstrapBinanceHistory(complete, request))
     }
 
 }

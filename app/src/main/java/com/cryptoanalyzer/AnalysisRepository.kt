@@ -50,7 +50,8 @@ class AnalysisRepository(
         forceRefresh: Boolean = false
     ): ExchangeAnalysis = when (exchange) {
         "Binance" -> fetchExchange("Binance", symbol, timeframe) { previousSeries ->
-            // The first request remains 200 candles; later refreshes catch up incrementally.
+            // The cached production path is bootstrapped in fetchExchange; without a
+            // persistent cache, retain the repository's lightweight 200-candle fallback.
             candleRepository.getBinanceCandles(
                 symbol, timeframe, 200, forceRefresh, previousSeries
             )
