@@ -113,6 +113,7 @@ class AnalysisRefreshService : Service() {
                 listOf("Binance", "Nobitex").forEach { exchange ->
                     MultiTimeframeAnalysisRepository.supportedTimeframes.forEach { timeframe ->
                         launch {
+                            var retryAfterUnchangedOrFailedRefresh = false
                             while (true) {
                                 val lastOpen = stateMutex.withLock {
                                     latestResults.firstOrNull { it.exchange == exchange }
@@ -120,13 +121,16 @@ class AnalysisRefreshService : Service() {
                                         ?.firstOrNull { it.timeframe == timeframe }
                                         ?.candles?.lastOrNull()?.openTime
                                 }
-                                delay(
+                                val waitMillis = if (retryAfterUnchangedOrFailedRefresh) {
+                                    CANDLE_REFRESH_RETRY_DELAY_MS
+                                } else {
                                     nextTimeframeRefreshDelayMillis(
                                         timeframe,
                                         System.currentTimeMillis(),
                                         lastOpen
                                     )
-                                )
+                                }
+                                delay(waitMillis)
                                 try {
                                     val updated = repository.analyzeExchangeTimeframe(
                                         symbol = symbol,
@@ -134,14 +138,23 @@ class AnalysisRefreshService : Service() {
                                         exchange = exchange,
                                         forceRefresh = true
                                     )
+                                    val refreshedLastOpen = updated.firstOrNull()
+                                        ?.timeframeSignals
+                                        ?.firstOrNull { it.timeframe == timeframe }
+                                        ?.candles?.lastOrNull()?.openTime
                                     stateMutex.withLock {
                                         latestResults = repository.mergeTimeframeResults(latestResults, updated)
                                     }
                                     sendAnalysisUpdated(symbol, exchange, timeframe)
+                                    // If the exchange has not published the new candle yet,
+                                    // retry at a bounded interval rather than spinning at 1 ms.
+                                    retryAfterUnchangedOrFailedRefresh =
+                                        lastOpen != null && (refreshedLastOpen == null || refreshedLastOpen <= lastOpen)
                                 } catch (error: CancellationException) {
                                     throw error
                                 } catch (_: Exception) {
-                                    // One source/timeframe failure must not stop other schedulers.
+                                    // Retry this timeframe later; other schedulers remain independent.
+                                    retryAfterUnchangedOrFailedRefresh = true
                                 }
                             }
                         }
