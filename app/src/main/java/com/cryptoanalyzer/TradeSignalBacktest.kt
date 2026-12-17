@@ -70,6 +70,15 @@ object TradeSignalBacktest {
         candles: List<Candle>,
         timeframe: String,
         config: TradeBacktestConfig
+    ): TradeBacktestResult = evaluateWithSignalProvider(candles, timeframe, config) { prefix, now ->
+        SignalEngine.analyze(prefix, now)
+    }
+
+    internal fun evaluateWithSignalProvider(
+        candles: List<Candle>,
+        timeframe: String,
+        config: TradeBacktestConfig,
+        signalProvider: (List<Candle>, Long) -> TradingSignal?
     ): TradeBacktestResult {
         val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS[timeframe]
             ?: error("تایم‌فریم پشتیبانی نمی‌شود: $timeframe")
@@ -93,7 +102,7 @@ object TradeSignalBacktest {
             while (signalIndex < segment.lastIndex) {
                 val prefix = segment.subList(0, signalIndex + 1)
                 val signalCandle = segment[signalIndex]
-                val signal = SignalEngine.analyze(prefix, signalCandle.closeTime + 1L)
+                val signal = signalProvider(prefix, signalCandle.closeTime + 1L)
                 if (signal == null || signal.type == SignalType.HOLD) {
                     signalIndex++
                     continue
@@ -190,7 +199,8 @@ object TradeSignalBacktest {
 
             // If stop and a target are both inside one candle, assume stop first.
             if (stopTouched) {
-                execute(stop, remaining)
+                val stopFill = if (long) minOf(stop, candle.open) else maxOf(stop, candle.open)
+                execute(stopFill, remaining)
                 remaining = 0.0
                 reason = when {
                     tp1Hit -> TradeExitReason.TAKE_PROFIT_1_THEN_STOP
