@@ -1,8 +1,6 @@
 package com.cryptoanalyzer
 
 import android.content.Context
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 
 data class TimeframeSignal(
@@ -142,13 +140,16 @@ class MultiTimeframeAnalysisRepository(
     suspend fun analyze(
         symbol: String,
         forceRefresh: Boolean = false
-    ): List<ExchangeMultiTimeframeAnalysis> = coroutineScope {
-        val tasks = supportedTimeframes.map { timeframe ->
-            async { analyzeTimeframe(symbol, timeframe, forceRefresh) }
+    ): List<ExchangeMultiTimeframeAnalysis> {
+        // Historical bootstrap can involve dozens of paginated requests per
+        // timeframe. Run frames sequentially to avoid twelve simultaneous
+        // exchange downloads and the resulting CPU/memory pressure at startup.
+        var accumulated = emptyList<ExchangeMultiTimeframeAnalysis>()
+        for (timeframe in supportedTimeframes) {
+            val next = analyzeTimeframe(symbol, timeframe, forceRefresh)
+            accumulated = mergeTimeframeResults(accumulated, next)
         }
-        tasks.map { it.await() }.fold(emptyList()) { accumulated, next ->
-            mergeTimeframeResults(accumulated, next)
-        }
+        return accumulated
     }
 
     fun mergeTimeframeResults(
