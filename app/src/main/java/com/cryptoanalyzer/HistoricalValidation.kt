@@ -57,12 +57,23 @@ class HistoricalValidationRunner {
         symbol: String,
         timeframe: String
     ): HistoricalSeriesValidation {
+        val seriesStartTimeMillis = if (
+            exchange == HistoricalExchange.NOBITEX && timeframe in NOBITEX_SHORT_TIMEFRAMES
+        ) {
+            maxOf(range.startTimeMillis, range.endTimeExclusiveMillis - NOBITEX_SHORT_LOOKBACK_MILLIS)
+        } else {
+            range.startTimeMillis
+        }
+        val seriesRange = HistoricalDateRange(
+            startTimeMillis = seriesStartTimeMillis,
+            endTimeExclusiveMillis = range.endTimeExclusiveMillis
+        )
         val request = HistoricalCandleRequest(
-            exchange, symbol, timeframe, range.startTimeMillis, range.endTimeExclusiveMillis
+            exchange, symbol, timeframe, seriesRange.startTimeMillis, seriesRange.endTimeExclusiveMillis
         )
         val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(timeframe)
-        val firstExpected = ((range.startTimeMillis + interval - 1L) / interval) * interval
-        val lastExpected = ((range.endTimeExclusiveMillis - interval) / interval) * interval
+        val firstExpected = ((seriesRange.startTimeMillis + interval - 1L) / interval) * interval
+        val lastExpected = ((seriesRange.endTimeExclusiveMillis - interval) / interval) * interval
         val expected = if (lastExpected < firstExpected) 0 else
             ((lastExpected - firstExpected) / interval + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val file = HistoricalDatasetStore(directory).fileFor(request)
@@ -91,9 +102,9 @@ class HistoricalValidationRunner {
                     )
                 }.getOrNull()
                 if (candle == null || !valid(candle) ||
-                    candle.openTime < range.startTimeMillis ||
-                    candle.openTime >= range.endTimeExclusiveMillis ||
-                    candle.closeTime >= range.endTimeExclusiveMillis
+                    candle.openTime < seriesRange.startTimeMillis ||
+                    candle.openTime >= seriesRange.endTimeExclusiveMillis ||
+                    candle.closeTime >= seriesRange.endTimeExclusiveMillis
                 ) {
                     malformed++
                 } else {
