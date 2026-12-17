@@ -16,7 +16,8 @@ class BinanceHistoryBootstrapTest {
         assertEquals(HistoricalExchange.BINANCE, request.exchange)
         assertEquals("BTC", request.symbol)
         assertEquals("5m", request.timeframe)
-        assertEquals(expected.startTimeMillis, request.startTimeMillis)
+        val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue("5m")
+        assertEquals((expected.startTimeMillis / interval) * interval, request.startTimeMillis)
         assertEquals(now, request.endTimeExclusiveMillis)
     }
 

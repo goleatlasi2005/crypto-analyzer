@@ -11,11 +11,15 @@ internal fun buildBinanceInitialHistoryRequest(
     nowMillis: Long
 ): HistoricalCandleRequest {
     val range = HistoricalDateRange.lastSixCalendarMonths(nowMillis)
+    val interval = HistoricalCandleRequest.TIMEFRAME_MILLIS.getValue(timeframe)
+    // Include the candle that contains the six-month boundary, even when its
+    // open time is slightly earlier than the exact calendar boundary.
+    val alignedStart = (range.startTimeMillis / interval) * interval
     return HistoricalCandleRequest(
         exchange = HistoricalExchange.BINANCE,
         symbol = symbol,
         timeframe = timeframe,
-        startTimeMillis = range.startTimeMillis,
+        startTimeMillis = alignedStart,
         endTimeExclusiveMillis = range.endTimeExclusiveMillis
     )
 }
