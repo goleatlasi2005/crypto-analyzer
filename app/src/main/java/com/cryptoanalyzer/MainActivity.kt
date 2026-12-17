@@ -188,11 +188,13 @@ fun CryptoAnalyzerApp() {
     var binanceExpanded by remember(selectedCoin) { mutableStateOf(false) }
     var nobitexExpanded by remember(selectedCoin) { mutableStateOf(false) }
 
-    var binance by remember { mutableStateOf<MarketTicker?>(null) }
-    var nobitex by remember { mutableStateOf<MarketTicker?>(null) }
-    var binanceError by remember { mutableStateOf<String?>(null) }
-    var nobitexError by remember { mutableStateOf<String?>(null) }
-    var updatedAt by remember { mutableStateOf("") }
+    // Keep both symbols independently so the first BTC response cannot be
+    // displayed as ETH while the next ticker broadcast is still pending.
+    val binanceTickers = remember { mutableStateMapOf<String, MarketTicker>() }
+    val nobitexTickers = remember { mutableStateMapOf<String, MarketTicker>() }
+    val binanceErrors = remember { mutableStateMapOf<String, String>() }
+    val nobitexErrors = remember { mutableStateMapOf<String, String>() }
+    val tickerUpdatedAt = remember { mutableStateMapOf<String, String>() }
 
     var manualRefresh by remember { mutableStateOf(0) }
 
@@ -233,18 +235,20 @@ fun CryptoAnalyzerApp() {
                         volume = intent.getDoubleExtra("volume", 0.0)
                     )
                 } else null
-                if (coin == selectedCoin) {
+                if (coin == "BTC" || coin == "ETH") {
+                    val timestamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     when (exchange) {
                         "Binance" -> {
-                            binance = ticker
-                            binanceError = error
+                            if (ticker != null) binanceTickers[coin] = ticker
+                            if (error != null) binanceErrors[coin] = error else binanceErrors.remove(coin)
+                            tickerUpdatedAt["Binance:$coin"] = timestamp
                         }
                         "Nobitex" -> {
-                            nobitex = ticker
-                            nobitexError = error
+                            if (ticker != null) nobitexTickers[coin] = ticker
+                            if (error != null) nobitexErrors[coin] = error else nobitexErrors.remove(coin)
+                            tickerUpdatedAt["Nobitex:$coin"] = timestamp
                         }
                     }
-                    updatedAt = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                 }
             }
         }
@@ -345,17 +349,17 @@ fun CryptoAnalyzerApp() {
                                 }
                                 if (sourcesExpanded) {
                                     ExchangeCard(
-                                        exchange = "Binance", coin = selectedCoin, data = binance,
-                                        error = binanceError, updatedAt = updatedAt,
+                                        exchange = "Binance", coin = selectedCoin, data = binanceTickers[selectedCoin],
+                                        error = binanceErrors[selectedCoin], updatedAt = tickerUpdatedAt["Binance:$selectedCoin"] ?: "",
                                         expanded = binanceExpanded, onToggle = { binanceExpanded = !binanceExpanded }
                                     )
                                     ExchangeCard(
-                                        exchange = "Nobitex", coin = selectedCoin, data = nobitex,
-                                        error = nobitexError, updatedAt = updatedAt,
+                                        exchange = "Nobitex", coin = selectedCoin, data = nobitexTickers[selectedCoin],
+                                        error = nobitexErrors[selectedCoin], updatedAt = tickerUpdatedAt["Nobitex:$selectedCoin"] ?: "",
                                         expanded = nobitexExpanded, onToggle = { nobitexExpanded = !nobitexExpanded }
                                     )
-                                    val binancePrice = binance?.price
-                                    val nobitexPrice = nobitex?.price
+                                    val binancePrice = binanceTickers[selectedCoin]?.price
+                                    val nobitexPrice = nobitexTickers[selectedCoin]?.price
                                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF211A32))) {
                                         Column(Modifier.padding(16.dp)) {
                                             Text("مقایسه قیمت دو صرافی", color = Color(0xFFD8B4FE), fontSize = 17.sp, fontWeight = FontWeight.Bold)
