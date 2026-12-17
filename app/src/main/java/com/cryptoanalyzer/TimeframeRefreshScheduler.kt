@@ -26,12 +26,13 @@ internal fun nextTimeframeRefreshDelayMillis(
     // Derive the exchange's actual candle alignment from its latest candle.
     // This also handles Nobitex frames whose timestamps are offset from UTC
     // hour/day boundaries, without hard-coding exchange-specific offsets.
-    val offset = lastCandleOpenTimeMillis?.let { Math.floorMod(it, interval) } ?: 0L
-    val elapsedFromOffset = nowMillis - offset
-    val nextBoundary = if (elapsedFromOffset < 0L) {
-        offset
-    } else {
-        offset + (elapsedFromOffset / interval + 1L) * interval
+    // When a candle timestamp is known, schedule from that exact exchange
+    // candle boundary. If the expected refresh time has already passed (for
+    // example, startup catch-up took longer than a timeframe), run immediately
+    // instead of skipping ahead to the following candle.
+    val nextBoundary = lastCandleOpenTimeMillis?.let { it + interval } ?: run {
+        val elapsed = nowMillis
+        (elapsed / interval + 1L) * interval
     }
     return (nextBoundary + CANDLE_REFRESH_GRACE_PERIOD_MS - nowMillis).coerceAtLeast(1L)
 }
