@@ -20,7 +20,8 @@ class AnalysisRepository(
     private val nobitexCache: NobitexAnalysisCache? = null,
     private val binanceCache: NobitexAnalysisCache? = null,
     private val binanceSignalEngine: BinanceSignalEngine = BinanceSignalEngine(),
-    private val nobitexSignalEngine: NobitexSignalEngine = NobitexSignalEngine()
+    private val nobitexSignalEngine: NobitexSignalEngine = NobitexSignalEngine(),
+    private val historicalCandleRepository: HistoricalCandleRepository = HistoricalCandleRepository()
 ) {
     suspend fun analyze(
         symbol: String,
@@ -140,7 +141,18 @@ class AnalysisRepository(
         // Binance owns a separate persisted series and signal snapshot.
         val previous = if (exchange == "Binance") binanceCache?.load(symbol, timeframe) else null
         return try {
-            val series = fetch(previous?.series)
+            // On the first cached Binance analysis, bootstrap the full six-calendar-month
+            // history from Binance itself. Later refreshes use the existing incremental path.
+            val series = if (previous == null && binanceCache != null) {
+                val request = buildBinanceInitialHistoryRequest(
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    nowMillis = System.currentTimeMillis()
+                )
+                historicalCandleRepository.fetch(request).toBinanceCandleSeries()
+            } else {
+                fetch(previous?.series)
+            }
             val now = System.currentTimeMillis()
             val completedCandles = binanceSignalEngine.closedCandles(series.candles, now)
             val previousCompleted = previous?.let {
