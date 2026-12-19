@@ -97,6 +97,43 @@ class TradeSignalBacktestTest {
     }
 
     @Test
+    fun reportsBuyAndSellMetricsSeparately() {
+        val sellSignal = TradingSignal(
+            type = SignalType.SELL,
+            score = 50,
+            entryPrice = 100.0,
+            stopLoss = 101.0,
+            takeProfit1 = 99.0,
+            takeProfit2 = 98.0,
+            reasons = emptyList()
+        )
+        val candles = (0 until 60).map(::candle) +
+            candle(60, high = 103.0, low = 99.5) +
+            candle(61) + candle(62) +
+            candle(63, high = 100.5, low = 97.0)
+
+        val result = TradeSignalBacktest.evaluateWithSignalProvider(
+            candles = candles,
+            timeframe = "5m",
+            config = config
+        ) { prefix, _ ->
+            when (prefix.size) {
+                60 -> buySignal()
+                63 -> sellSignal
+                else -> null
+            }
+        }
+
+        assertEquals(2, result.tradeCount)
+        assertEquals(1, result.buyMetrics.tradeCount)
+        assertEquals(100.0, result.buyMetrics.winRatePercent!!, 0.000001)
+        assertEquals(1.5, result.buyMetrics.netReturnPercent, 0.000001)
+        assertEquals(1, result.sellMetrics.tradeCount)
+        assertEquals(100.0, result.sellMetrics.winRatePercent!!, 0.000001)
+        assertEquals(1.5, result.sellMetrics.netReturnPercent, 0.000001)
+    }
+
+    @Test
     fun costsReduceNetReturn() {
         val withCosts = TradeSignalBacktest.evaluateWithSignalProvider(
             candles = (0 until 60).map(::candle) + candle(60, high = 103.0, low = 99.5) + candle(61),
