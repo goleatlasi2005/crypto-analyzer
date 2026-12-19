@@ -30,6 +30,16 @@ jobs:
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
 
+      - name: Run Kotlin backtest parity on uploaded Nobitex CSV
+        if: hashFiles('diagnostics/BTCUSDT_5m.csv') != ''
+        env:
+          BACKTEST_CSV: diagnostics/BTCUSDT_5m.csv
+          BACKTEST_SPLIT_INDEX: "1393"
+          BACKTEST_FEE_RATE: "0.001"
+          BACKTEST_SLIPPAGE_RATE: "0.0005"
+          BACKTEST_MAX_HOLDING: "48"
+        run: gradle :app:testDebugUnitTest --tests com.cryptoanalyzer.KotlinBacktestParityDiagnosticTest
+
       - name: Upload Kotlin backtest diagnostics
         if: always()
         uses: actions/upload-artifact@v4
