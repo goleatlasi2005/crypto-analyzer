@@ -186,18 +186,23 @@ object SignalEngine {
         }
 
         if (fibonacci != null) {
-            val nearestLevel = fibonacci.levels.values.minByOrNull {
-                abs(currentPrice - it)
-            }
             val tolerance = maxOf(currentAtr * 0.35, currentPrice * 0.0025)
-            if (nearestLevel != null && abs(currentPrice - nearestLevel) <= tolerance) {
-                if (currentPrice > nearestLevel) {
-                    score += 6
-                    reasons.add("قیمت نزدیک سطح حمایتی فیبوناچی است")
-                } else if (currentPrice < nearestLevel) {
-                    score -= 6
-                    reasons.add("قیمت نزدیک سطح مقاومتی فیبوناچی است")
+            val reaction = fibonacci.levels.values
+                .map { level ->
+                    fibonacciReactionScore(
+                        current = currentCandle,
+                        previousClose = completedCandles[last - 1].close,
+                        level = level,
+                        tolerance = tolerance
+                    )
                 }
+                .maxByOrNull { abs(it) } ?: 0
+            if (reaction > 0) {
+                score += reaction
+                reasons.add("واکنش صعودی قیمت به حمایت فیبوناچی تأیید شد")
+            } else if (reaction < 0) {
+                score += reaction
+                reasons.add("واکنش نزولی قیمت به مقاومت فیبوناچی تأیید شد")
             }
         }
 
@@ -216,10 +221,30 @@ object SignalEngine {
         }
 
         score = score.coerceIn(-90, 90)
-        val type = when {
+        val rawType = when {
             score >= 40 -> SignalType.BUY
             score <= -40 -> SignalType.SELL
             else -> SignalType.HOLD
+        }
+        val regime = classifyMarketRegime(
+            candles = completedCandles,
+            atr = currentAtr,
+            ema20 = shortEma,
+            ema50 = longEma,
+            previousEma20 = ema20.getOrNull(last - 5)
+        )
+        val type = when {
+            regime == MarketRegime.UPTREND && rawType == SignalType.SELL -> SignalType.HOLD
+            regime == MarketRegime.DOWNTREND && rawType == SignalType.BUY -> SignalType.HOLD
+            else -> rawType
+        }
+        if (type != rawType) {
+            reasons.add(
+                if (regime == MarketRegime.UPTREND)
+                    "سیگنال فروش به‌دلیل روند صعودی غالب فیلتر شد"
+                else
+                    "سیگنال خرید به‌دلیل روند نزولی غالب فیلتر شد"
+            )
         }
 
         val stopLoss = when (type) {
@@ -239,5 +264,66 @@ object SignalEngine {
         }
 
         return TradingSignal(type, score, currentPrice, stopLoss, takeProfit1, takeProfit2, reasons)
+    }
+
+    internal enum class MarketRegime { UPTREND, DOWNTREND, RANGE }
+
+    /**
+     * A Fibonacci level contributes only after a directional rejection:
+     * support must be tested and reclaimed by a bullish candle; resistance
+     * must be tested and rejected by a bearish candle. Mere proximity is neutral.
+     */
+    internal fun fibonacciReactionScore(
+        current: Candle,
+        previousClose: Double,
+        level: Double,
+        tolerance: Double
+    ): Int {
+        if (!level.isFinite() || !tolerance.isFinite() || tolerance < 0.0) return 0
+        val bullishSupportRejection =
+            level <= current.close &&
+                current.low <= level + tolerance &&
+                current.close > level &&
+                current.close > current.open &&
+                current.close >= previousClose
+        if (bullishSupportRejection) return 6
+
+        val bearishResistanceRejection =
+            level >= current.close &&
+                current.high >= level - tolerance &&
+                current.close < level &&
+                current.close < current.open &&
+                current.close <= previousClose
+        return if (bearishResistanceRejection) -6 else 0
+    }
+
+    /**
+     * Conservative trend filter based on EMA alignment, EMA20's five-bar
+     * slope and ATR-normalized separation. Weak/ambiguous conditions are RANGE.
+     */
+    internal fun classifyMarketRegime(
+        candles: List<Candle>,
+        atr: Double,
+        ema20: Double,
+        ema50: Double,
+        previousEma20: Double?
+    ): MarketRegime {
+        if (candles.size < 6 || !atr.isFinite() || atr <= 0.0 ||
+            !ema20.isFinite() || !ema50.isFinite() ||
+            previousEma20 == null || !previousEma20.isFinite()
+        ) return MarketRegime.RANGE
+
+        val separation = ema20 - ema50
+        val slope = ema20 - previousEma20
+        val strongSeparation = abs(separation) >= atr * 0.25
+        val strongSlope = abs(slope) >= atr * 0.10
+
+        return when {
+            strongSeparation && strongSlope && separation > 0.0 && slope > 0.0 ->
+                MarketRegime.UPTREND
+            strongSeparation && strongSlope && separation < 0.0 && slope < 0.0 ->
+                MarketRegime.DOWNTREND
+            else -> MarketRegime.RANGE
+        }
     }
 }
