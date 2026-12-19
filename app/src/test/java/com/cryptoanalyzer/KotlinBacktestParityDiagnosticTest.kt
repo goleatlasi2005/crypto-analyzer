@@ -6,7 +6,9 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Opt-in parity diagnostic. Run with:
+ * Opt-in parity diagnostic. This test compiles with the regular unit suite and
+ * is skipped unless BACKTEST_CSV points to a local Nobitex CSV file.
+ * Run with:
  * BACKTEST_CSV=/absolute/path/BTCUSDT_5m.csv \
  * BACKTEST_SPLIT_INDEX=1393 gradle :app:testDebugUnitTest
  *
