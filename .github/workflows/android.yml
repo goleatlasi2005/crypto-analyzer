@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/trade-signal-backtest" ]
     types: [ opened, synchronize, reopened, ready_for_review ]
   workflow_dispatch:
 
@@ -29,6 +29,14 @@ jobs:
 
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
+
+      - name: Upload Kotlin backtest diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-backtest-diagnostics
+          path: app/build/diagnostics/*.csv
+          if-no-files-found: ignore
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
