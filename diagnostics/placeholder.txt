@@ -1,1 +1,1 @@
-temporary diagnostic folder
+Diagnostic input folder. BTCUSDT_5m.csv is supplied for the Kotlin parity run.
