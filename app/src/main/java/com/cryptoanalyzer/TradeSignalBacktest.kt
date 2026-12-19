@@ -42,6 +42,17 @@ data class TradeBacktestTrade(
     val barsHeld: Int
 )
 
+data class TradeBacktestDirectionStats(
+    val tradeCount: Int,
+    val winningTrades: Int,
+    val losingTrades: Int,
+    val winRatePercent: Double?,
+    val netReturnPercent: Double,
+    val profitFactor: Double?,
+    val expectancyPercent: Double?,
+    val maxDrawdownPercent: Double
+)
+
 data class TradeBacktestResult(
     val trades: List<TradeBacktestTrade>,
     val tradeCount: Int,
@@ -56,7 +67,9 @@ data class TradeBacktestResult(
     val takeProfit1Count: Int,
     val takeProfit2Count: Int,
     val timeExitCount: Int,
-    val rejectedSignals: Int
+    val rejectedSignals: Int,
+    val buyMetrics: TradeBacktestDirectionStats,
+    val sellMetrics: TradeBacktestDirectionStats
 )
 
 /**
@@ -281,7 +294,38 @@ object TradeSignalBacktest {
             timeExitCount = trades.count { it.exitReason == TradeExitReason.TIME_LIMIT ||
                 it.exitReason == TradeExitReason.TAKE_PROFIT_1_THEN_TIME ||
                 it.exitReason == TradeExitReason.DATA_END },
-            rejectedSignals = rejected
+            rejectedSignals = rejected,
+            buyMetrics = summarizeDirection(trades.filter { it.direction == SignalType.BUY }),
+            sellMetrics = summarizeDirection(trades.filter { it.direction == SignalType.SELL })
+        )
+    }
+
+    private fun summarizeDirection(trades: List<TradeBacktestTrade>): TradeBacktestDirectionStats {
+        val wins = trades.count { it.netReturnPercent > 0.0 }
+        val losses = trades.count { it.netReturnPercent < 0.0 }
+        val grossProfit = trades.filter { it.netReturnPercent > 0.0 }.sumOf { it.netReturnPercent }
+        val grossLoss = -trades.filter { it.netReturnPercent < 0.0 }.sumOf { it.netReturnPercent }
+        var equity = 1.0
+        var peak = 1.0
+        var maxDrawdown = 0.0
+        trades.forEach { trade ->
+            equity *= max(0.0, 1.0 + trade.netReturnPercent / 100.0)
+            peak = max(peak, equity)
+            if (peak > 0.0) maxDrawdown = max(maxDrawdown, (peak - equity) / peak)
+        }
+        return TradeBacktestDirectionStats(
+            tradeCount = trades.size,
+            winningTrades = wins,
+            losingTrades = losses,
+            winRatePercent = if (trades.isEmpty()) null else wins * 100.0 / trades.size,
+            netReturnPercent = (equity - 1.0) * 100.0,
+            profitFactor = when {
+                grossLoss > 0.0 -> grossProfit / grossLoss
+                grossProfit > 0.0 -> Double.POSITIVE_INFINITY
+                else -> null
+            },
+            expectancyPercent = if (trades.isEmpty()) null else trades.sumOf { it.netReturnPercent } / trades.size,
+            maxDrawdownPercent = maxDrawdown * 100.0
         )
     }
 }
