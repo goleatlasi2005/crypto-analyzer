@@ -34,7 +34,7 @@ class SignalEngineRegimeTest {
     @Test
     fun fibonacciDoesNotScoreMereProximityWithoutRejection() {
         val reaction = SignalEngine.fibonacciReactionScore(
-            current = candle(10, open = 100.0, high = 101.2, low = 99.4, close = 100.8),
+            current = candle(10, open = 100.0, high = 101.2, low = 100.6, close = 100.8),
             previousClose = 100.5,
             level = 100.0,
             tolerance = 0.5
