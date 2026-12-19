@@ -14,3 +14,5 @@ export BACKTEST_MAX_HOLDING="${BACKTEST_MAX_HOLDING:-48}"
 
 gradle :app:testDebugUnitTest --tests com.cryptoanalyzer.KotlinBacktestParityDiagnosticTest
 echo "Trade-level output: app/build/diagnostics/BTCUSDT_5m_kotlin_trades.csv"
+
+# Diagnostic-only helper; it does not modify app runtime behavior.
