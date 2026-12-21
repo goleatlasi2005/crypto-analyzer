@@ -1,0 +1,67 @@
+name: Fresh Nobitex Out-of-Sample BUY Filter Validation
+
+on:
+  push:
+    branches: [ "diagnostic/kotlin-backtest-parity" ]
+    paths:
+      - ".github/workflows/nobitex-oos-validation.yml"
+      - "tools/fetch_nobitex_oos.py"
+      - "app/src/test/java/com/cryptoanalyzer/KotlinBuyFilterExperimentTest.kt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-oos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+        with:
+          ref: diagnostic/kotlin-backtest-parity
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Fetch fresh Nobitex-only OOS candles
+        run: python3 tools/fetch_nobitex_oos.py
+
+      - name: Replay baseline and BUY filters on untouched post-cutoff candles
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r csv timeframe split_index dataset; do
+            echo "Fresh OOS replay: $dataset timeframe=$timeframe split=$split_index"
+            BACKTEST_CSV="$GITHUB_WORKSPACE/$csv" \
+            BACKTEST_DATASET_NAME="$dataset" \
+            BACKTEST_TIMEFRAME="$timeframe" \
+            BACKTEST_SPLIT_INDEX="$split_index" \
+            BACKTEST_FEE_RATE="0.001" \
+            BACKTEST_SLIPPAGE_RATE="0.0005" \
+            BACKTEST_MAX_HOLDING="48" \
+              gradle :app:testDebugUnitTest --rerun-tasks --tests com.cryptoanalyzer.KotlinBuyFilterExperimentTest
+          done < <(python3 - <<'PY'
+          import json
+          for d in json.load(open("diagnostics/nobitex_oos/manifest.json"))["datasets"]:
+              print("\t".join([d["path"], d["timeframe"], str(d["split_index"]), d["symbol"] + "_" + d["timeframe"]]))
+          PY
+          )
+
+      - name: Upload fresh OOS candles and Kotlin diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fresh-nobitex-oos-buy-filter-validation
+          path: |
+            diagnostics/nobitex_oos/**
+            app/build/diagnostics/*.csv
+          if-no-files-found: error
