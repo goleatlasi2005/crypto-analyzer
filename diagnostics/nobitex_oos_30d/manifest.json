@@ -6,8 +6,8 @@
   "oos_cutoff_utc": "2026-12-21T00:00:00Z",
   "target_days": 30,
   "target_end_unix": 1800403200,
-  "last_updated_unix": 1797850034,
-  "last_updated_utc": "2026-12-21T10:47:14Z",
+  "last_updated_unix": 1797850109,
+  "last_updated_utc": "2026-12-21T10:48:29Z",
   "datasets": [
     {
       "symbol": "BTCUSDT",
@@ -18,7 +18,7 @@
       "oos_after_cutoff": 129,
       "first_timestamp": 1797252000,
       "last_closed_timestamp": 1797849600,
-      "new_or_refreshed_rows": 1994,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -31,7 +31,7 @@
       "oos_after_cutoff": 43,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1797849000,
-      "new_or_refreshed_rows": 666,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -44,7 +44,7 @@
       "oos_after_cutoff": 21,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1797847200,
-      "new_or_refreshed_rows": 333,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -57,7 +57,7 @@
       "oos_after_cutoff": 9,
       "first_timestamp": 1782041400,
       "last_closed_timestamp": 1797841800,
-      "new_or_refreshed_rows": 4392,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -70,7 +70,7 @@
       "oos_after_cutoff": 1,
       "first_timestamp": 1782045000,
       "last_closed_timestamp": 1797813000,
-      "new_or_refreshed_rows": 1098,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -83,7 +83,7 @@
       "oos_after_cutoff": 0,
       "first_timestamp": 1782073800,
       "last_closed_timestamp": 1797712200,
-      "new_or_refreshed_rows": 183,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -96,7 +96,7 @@
       "oos_after_cutoff": 129,
       "first_timestamp": 1797252000,
       "last_closed_timestamp": 1797849600,
-      "new_or_refreshed_rows": 1994,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -109,7 +109,7 @@
       "oos_after_cutoff": 43,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1797849000,
-      "new_or_refreshed_rows": 666,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -122,7 +122,7 @@
       "oos_after_cutoff": 21,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1797847200,
-      "new_or_refreshed_rows": 333,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -135,7 +135,7 @@
       "oos_after_cutoff": 9,
       "first_timestamp": 1782041400,
       "last_closed_timestamp": 1797841800,
-      "new_or_refreshed_rows": 4392,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -148,7 +148,7 @@
       "oos_after_cutoff": 1,
       "first_timestamp": 1782045000,
       "last_closed_timestamp": 1797813000,
-      "new_or_refreshed_rows": 1098,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -161,7 +161,7 @@
       "oos_after_cutoff": 0,
       "first_timestamp": 1782073800,
       "last_closed_timestamp": 1797712200,
-      "new_or_refreshed_rows": 183,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     }
