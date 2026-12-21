@@ -61,6 +61,11 @@ jobs:
             BACKTEST_SLIPPAGE_RATE="0.0005" \
             BACKTEST_MAX_HOLDING="48" \
               gradle :app:testDebugUnitTest --rerun-tasks --tests com.cryptoanalyzer.KotlinBacktestParityDiagnosticTest
+            BACKTEST_CSV="$GITHUB_WORKSPACE/$csv" \
+            BACKTEST_DATASET_NAME="$dataset" \
+            BACKTEST_TIMEFRAME="$timeframe" \
+            BACKTEST_SPLIT_INDEX="$split_index" \
+              gradle :app:testDebugUnitTest --rerun-tasks --tests com.cryptoanalyzer.KotlinSignalDecisionDiagnosticTest
           done < <(find diagnostics/nobitex_archive -type f -name '*.csv' | sort)
 
       - name: Upload Kotlin backtest diagnostics
