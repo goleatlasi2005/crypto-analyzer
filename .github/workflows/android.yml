@@ -46,6 +46,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -f app/build/diagnostics/*.csv
           while IFS= read -r csv; do
             dataset="$(basename "$csv" .csv)"
             timeframe="${dataset##*_}"
@@ -59,7 +60,7 @@ jobs:
             BACKTEST_FEE_RATE="0.001" \
             BACKTEST_SLIPPAGE_RATE="0.0005" \
             BACKTEST_MAX_HOLDING="48" \
-              gradle :app:testDebugUnitTest --tests com.cryptoanalyzer.KotlinBacktestParityDiagnosticTest
+              gradle :app:testDebugUnitTest --rerun-tasks --tests com.cryptoanalyzer.KotlinBacktestParityDiagnosticTest
           done < <(find diagnostics/nobitex_archive -type f -name '*.csv' | sort)
 
       - name: Upload Kotlin backtest diagnostics
