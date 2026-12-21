@@ -30,22 +30,28 @@ jobs:
       - name: Run unit tests and build debug APK
         run: gradle testDebugUnitTest assembleDebug
 
-      - name: Run Kotlin backtest parity for every Nobitex archive CSV
+      - name: Extract Nobitex archive
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(diagnostics/*.csv)
-          if (( ${#files[@]} == 0 )); then
-            echo "No diagnostic CSV files found; skipping parity replay."
-            exit 0
-          fi
-          for csv in "${files[@]}"; do
+          archive="diagnostics/Nobitex_6_Months.zip"
+          test -f "$archive"
+          mkdir -p diagnostics/nobitex_archive
+          unzip -o "$archive" -d diagnostics/nobitex_archive
+          count="$(find diagnostics/nobitex_archive -type f -name '*.csv' | wc -l)"
+          echo "Extracted Nobitex CSV count: $count"
+          test "$count" -eq 12
+
+      - name: Run Kotlin baseline and directional-filter replays
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r csv; do
             dataset="$(basename "$csv" .csv)"
             timeframe="${dataset##*_}"
             candle_count=$(( $(wc -l < "$csv") - 1 ))
             split_index=$(( candle_count * 70 / 100 ))
-            echo "Running Kotlin parity: dataset=$dataset timeframe=$timeframe candles=$candle_count split=$split_index"
+            echo "Running Kotlin direction experiment: dataset=$dataset timeframe=$timeframe candles=$candle_count split=$split_index"
             BACKTEST_CSV="$GITHUB_WORKSPACE/$csv" \
             BACKTEST_DATASET_NAME="$dataset" \
             BACKTEST_TIMEFRAME="$timeframe" \
@@ -54,7 +60,7 @@ jobs:
             BACKTEST_SLIPPAGE_RATE="0.0005" \
             BACKTEST_MAX_HOLDING="48" \
               gradle :app:testDebugUnitTest --tests com.cryptoanalyzer.KotlinBacktestParityDiagnosticTest
-          done
+          done < <(find diagnostics/nobitex_archive -type f -name '*.csv' | sort)
 
       - name: Upload Kotlin backtest diagnostics
         if: always()
