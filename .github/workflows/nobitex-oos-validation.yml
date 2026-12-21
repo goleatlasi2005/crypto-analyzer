@@ -6,62 +6,62 @@ on:
     paths:
       - ".github/workflows/nobitex-oos-validation.yml"
       - "tools/fetch_nobitex_oos.py"
-      - "app/src/test/java/com/cryptoanalyzer/KotlinBuyFilterExperimentTest.kt"
+      - "tools/update_nobitex_oos_archive.py"
+      - "diagnostics/NOBITEX_OOS_REFRESH_TRIGGER.md"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: nobitex-oos-archive
+  cancel-in-progress: false
 
 jobs:
-  fresh-oos:
+  collect:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout diagnostic branch
         uses: actions/checkout@v4
         with:
           ref: diagnostic/kotlin-backtest-parity
+          fetch-depth: 0
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
+      - name: Update persistent Nobitex candle archive
+        run: python3 tools/update_nobitex_oos_archive.py
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+      - name: Validate archive manifest
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("diagnostics/nobitex_oos_30d/manifest.json")
+          data = json.loads(p.read_text())
+          assert len(data["datasets"]) == 12, len(data["datasets"])
+          assert all(x["candles_total"] > 60 for x in data["datasets"])
+          assert all(x["warmup_before_cutoff"] >= 60 for x in data["datasets"])
+          print("Validated 12 Nobitex datasets; all have >=60 warm-up candles.")
+          for x in data["datasets"]:
+              print(f"{x['symbol']} {x['timeframe']}: total={x['candles_total']} OOS={x['oos_after_cutoff']} gaps={x['gap_count']}")
+          PY
 
-      - name: Fetch fresh Nobitex-only OOS candles
-        run: python3 tools/fetch_nobitex_oos.py
-
-      - name: Replay baseline and BUY filters on untouched post-cutoff candles
-        shell: bash
+      - name: Persist updated archive on diagnostic branch
         run: |
           set -euo pipefail
-          while IFS=$'\t' read -r csv timeframe split_index dataset; do
-            echo "Fresh OOS replay: $dataset timeframe=$timeframe split=$split_index"
-            BACKTEST_CSV="$GITHUB_WORKSPACE/$csv" \
-            BACKTEST_DATASET_NAME="$dataset" \
-            BACKTEST_TIMEFRAME="$timeframe" \
-            BACKTEST_SPLIT_INDEX="$split_index" \
-            BACKTEST_FEE_RATE="0.001" \
-            BACKTEST_SLIPPAGE_RATE="0.0005" \
-            BACKTEST_MAX_HOLDING="48" \
-              gradle :app:testDebugUnitTest --rerun-tasks --tests com.cryptoanalyzer.KotlinBuyFilterExperimentTest
-          done < <(python3 - <<'PY'
-          import json
-          for d in json.load(open("diagnostics/nobitex_oos/manifest.json"))["datasets"]:
-              print("\t".join([d["path"], d["timeframe"], str(d["split_index"]), d["symbol"] + "_" + d["timeframe"]]))
-          PY
-          )
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add diagnostics/nobitex_oos_30d
+          if git diff --cached --quiet; then
+            echo "No candle changes to persist."
+          else
+            git commit -m "Update daily Nobitex OOS candle archive"
+            git push origin HEAD:diagnostic/kotlin-backtest-parity
+          fi
 
-      - name: Upload fresh OOS candles and Kotlin diagnostics
+      - name: Upload archive snapshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fresh-nobitex-oos-buy-filter-validation
-          path: |
-            diagnostics/nobitex_oos/**
-            app/build/diagnostics/*.csv
+          name: nobitex-oos-daily-snapshot
+          path: diagnostics/nobitex_oos_30d/**
           if-no-files-found: error
+          retention-days: 90
