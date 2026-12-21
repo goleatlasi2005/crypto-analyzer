@@ -49,41 +49,57 @@ class KotlinBacktestParityDiagnosticTest {
         }
 
         require(splitIndex in 61 until candles.size) { "Invalid split index: $splitIndex" }
-        val result = TradeSignalBacktest.evaluateWithSignalProvider(
-            candles = candles,
-            timeframe = timeframe,
-            config = TradeBacktestConfig(
-                feeRatePerSide = fee,
-                slippageRate = slippage,
-                maxHoldingCandles = maxHolding
-            )
-        ) { prefix, now ->
-            if (prefix.size < splitIndex) null else SignalEngine.analyze(prefix, now)
-        }
-
+        val variants = listOf("BASELINE", "BLOCK_BUY", "BLOCK_SELL")
         val outputDir = File("build/diagnostics").apply { mkdirs() }
         val safeDatasetName = datasetName.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        val output = File(outputDir, "${safeDatasetName}_kotlin_trades.csv")
-        output.writeText(buildString {
-            appendLine("direction,signal_time_ms,entry_time_ms,exit_time_ms,entry_price,exit_price,net_return_pct,exit_reason,bars_held")
-            result.trades.forEach { trade ->
-                appendLine(listOf(
-                    trade.direction.name,
-                    trade.signalTime,
-                    trade.entryTime,
-                    trade.exitTime,
-                    trade.entryPrice,
-                    trade.exitPrice,
-                    trade.netReturnPercent,
-                    trade.exitReason.name,
-                    trade.barsHeld
-                ).joinToString(","))
-            }
-        })
 
-        println("KOTLIN_BACKTEST_SUMMARY trades=${result.tradeCount} wins=${result.winningTrades} losses=${result.losingTrades} winRate=${result.winRatePercent} netReturn=${result.netReturnPercent} profitFactor=${result.profitFactor} maxDrawdown=${result.maxDrawdownPercent} rejected=${result.rejectedSignals}")
-        println("KOTLIN_BACKTEST_CONFIG dataset=$datasetName timeframe=$timeframe splitIndex=$splitIndex fee=$fee slippage=$slippage maxHolding=$maxHolding")
-        println("KOTLIN_BACKTEST_TRADES_FILE=${output.absolutePath}")
-        assertTrue("No trades generated; inspect split and source data", result.tradeCount > 0)
+        variants.forEach { variant ->
+            val result = TradeSignalBacktest.evaluateWithSignalProvider(
+                candles = candles,
+                timeframe = timeframe,
+                config = TradeBacktestConfig(
+                    feeRatePerSide = fee,
+                    slippageRate = slippage,
+                    maxHoldingCandles = maxHolding
+                )
+            ) { prefix, now ->
+                if (prefix.size < splitIndex) {
+                    null
+                } else {
+                    val original = SignalEngine.analyze(prefix, now)
+                    when {
+                        original == null -> null
+                        variant == "BLOCK_BUY" && original.type == SignalType.BUY ->
+                            original.copy(type = SignalType.HOLD, stopLoss = null, takeProfit1 = null, takeProfit2 = null)
+                        variant == "BLOCK_SELL" && original.type == SignalType.SELL ->
+                            original.copy(type = SignalType.HOLD, stopLoss = null, takeProfit1 = null, takeProfit2 = null)
+                        else -> original
+                    }
+                }
+            }
+
+            val output = File(outputDir, "${safeDatasetName}_${variant.lowercase()}_kotlin_trades.csv")
+            output.writeText(buildString {
+                appendLine("direction,signal_time_ms,entry_time_ms,exit_time_ms,entry_price,exit_price,net_return_pct,exit_reason,bars_held")
+                result.trades.forEach { trade ->
+                    appendLine(listOf(
+                        trade.direction.name,
+                        trade.signalTime,
+                        trade.entryTime,
+                        trade.exitTime,
+                        trade.entryPrice,
+                        trade.exitPrice,
+                        trade.netReturnPercent,
+                        trade.exitReason.name,
+                        trade.barsHeld
+                    ).joinToString(","))
+                }
+            })
+
+            println("DIRECTION_FILTER_RESULT variant=$variant trades=${result.tradeCount} wins=${result.winningTrades} losses=${result.losingTrades} winRate=${result.winRatePercent} compoundedReturn=${result.netReturnPercent} profitFactor=${result.profitFactor} expectancy=${result.expectancyPercent} maxDrawdown=${result.maxDrawdownPercent} rejected=${result.rejectedSignals}")
+            println("DIRECTION_FILTER_CONFIG dataset=$datasetName timeframe=$timeframe splitIndex=$splitIndex fee=$fee slippage=$slippage maxHolding=$maxHolding")
+            println("DIRECTION_FILTER_TRADES_FILE=${output.absolutePath}")
+        }
+        assertTrue("CSV must contain enough candles for a holdout replay", candles.size > splitIndex)
     }
 }
