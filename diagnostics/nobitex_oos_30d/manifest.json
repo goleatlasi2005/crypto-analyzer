@@ -6,19 +6,19 @@
   "oos_cutoff_utc": "2026-12-21T00:00:00Z",
   "target_days": 30,
   "target_end_unix": 1800403200,
-  "last_updated_unix": 1798097572,
-  "last_updated_utc": "2026-12-24T07:32:52Z",
+  "last_updated_unix": 1798098037,
+  "last_updated_utc": "2026-12-24T07:40:37Z",
   "datasets": [
     {
       "symbol": "BTCUSDT",
       "timeframe": "5m",
       "file": "diagnostics/nobitex_oos_30d/BTCUSDT_5m.csv",
-      "candles_total": 2818,
+      "candles_total": 2820,
       "warmup_before_cutoff": 1864,
-      "oos_after_cutoff": 954,
+      "oos_after_cutoff": 956,
       "first_timestamp": 1797252000,
-      "last_closed_timestamp": 1798097100,
-      "new_or_refreshed_rows": 294,
+      "last_closed_timestamp": 1798097700,
+      "new_or_refreshed_rows": 6,
       "gap_count": 0,
       "gaps": []
     },
@@ -31,7 +31,7 @@
       "oos_after_cutoff": 318,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1798096500,
-      "new_or_refreshed_rows": 101,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -44,7 +44,7 @@
       "oos_after_cutoff": 159,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1798095600,
-      "new_or_refreshed_rows": 53,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -57,7 +57,7 @@
       "oos_after_cutoff": 78,
       "first_timestamp": 1782041400,
       "last_closed_timestamp": 1798090200,
-      "new_or_refreshed_rows": 29,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -70,7 +70,7 @@
       "oos_after_cutoff": 18,
       "first_timestamp": 1782045000,
       "last_closed_timestamp": 1798057800,
-      "new_or_refreshed_rows": 11,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -83,7 +83,7 @@
       "oos_after_cutoff": 2,
       "first_timestamp": 1782073800,
       "last_closed_timestamp": 1797971400,
-      "new_or_refreshed_rows": 5,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -91,12 +91,12 @@
       "symbol": "ETHUSDT",
       "timeframe": "5m",
       "file": "diagnostics/nobitex_oos_30d/ETHUSDT_5m.csv",
-      "candles_total": 2818,
+      "candles_total": 2820,
       "warmup_before_cutoff": 1864,
-      "oos_after_cutoff": 954,
+      "oos_after_cutoff": 956,
       "first_timestamp": 1797252000,
-      "last_closed_timestamp": 1798097100,
-      "new_or_refreshed_rows": 294,
+      "last_closed_timestamp": 1798097700,
+      "new_or_refreshed_rows": 6,
       "gap_count": 0,
       "gaps": []
     },
@@ -109,7 +109,7 @@
       "oos_after_cutoff": 318,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1798096500,
-      "new_or_refreshed_rows": 101,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -122,7 +122,7 @@
       "oos_after_cutoff": 159,
       "first_timestamp": 1797251400,
       "last_closed_timestamp": 1798095600,
-      "new_or_refreshed_rows": 53,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     },
@@ -135,7 +135,7 @@
       "oos_after_cutoff": 78,
       "first_timestamp": 1782041400,
       "last_closed_timestamp": 1798090200,
-      "new_or_refreshed_rows": 29,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -148,7 +148,7 @@
       "oos_after_cutoff": 18,
       "first_timestamp": 1782045000,
       "last_closed_timestamp": 1798057800,
-      "new_or_refreshed_rows": 11,
+      "new_or_refreshed_rows": 5,
       "gap_count": 0,
       "gaps": []
     },
@@ -161,7 +161,7 @@
       "oos_after_cutoff": 2,
       "first_timestamp": 1782073800,
       "last_closed_timestamp": 1797971400,
-      "new_or_refreshed_rows": 5,
+      "new_or_refreshed_rows": 4,
       "gap_count": 0,
       "gaps": []
     }
